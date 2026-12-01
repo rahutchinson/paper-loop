@@ -1,0 +1,24 @@
+# paper-loop settings for the Docker image (written on first start).
+# Edit from the settings site (http://127.0.0.1:8793/) or by hand; every
+# key is documented in /opt/paperloop/paperloop.example.toml.
+
+[backend]
+# "local" until you pair rmapi (README: Connect the tablet).
+kind = "local"
+local_root = "/data/tablet"
+
+[claude]
+# Or set ANTHROPIC_API_KEY in .env next to compose.yaml.
+api_key_file = "/data/config/anthropic_key"
+
+[integration]
+events_log = "/data/events.jsonl"
+
+[state]
+path = "/data/state/state.json"
+
+[work]
+dir = "/data/cache"
+
+[cad]
+finished_dir = "/data/finished"

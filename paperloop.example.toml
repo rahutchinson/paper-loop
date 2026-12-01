@@ -1,0 +1,121 @@
+# paperloop.example.toml - every paper-loop setting, with its default.
+#
+# Copy to ~/.config/paperloop/paperloop.toml and change what you need, or
+# edit it from the settings site that `paperloop watch` serves (default
+# http://127.0.0.1:8793/). In Docker the file is /data/config/paperloop.toml.
+# Every key is optional; anything left out keeps the default shown here.
+# Unknown keys are an error.
+#
+# Where the file is looked for, first match wins:
+#   1. the path given on the command line
+#   2. $PAPERLOOP_CONFIG
+#   3. ./paperloop.toml
+#   4. ~/.config/paperloop/paperloop.toml
+#   (none found: built-in defaults only)
+#
+# Every key can also be overridden from the environment as
+# PAPERLOOP_<SECTION>_<KEY>; the environment beats the file. Durations are Go
+# durations: "90s", "5m", "1h30m". Paths may start with "~/".
+#
+# SECRETS DO NOT GO IN THIS FILE. The Anthropic API key is read from
+# $ANTHROPIC_API_KEY, or else from claude.api_key_file. The integration
+# token is a file named here, never a value.
+
+[backend]
+# Which sync backend moves files to and from the tablet.
+#   "rmapi" - exec the rmapi CLI (github.com/ddvk/rmapi). With rmapi_host
+#             empty it talks to the reMarkable cloud (sync A); with
+#             rmapi_host set it talks to a self-hosted rmfakecloud (sync B).
+#   "local" - a plain directory tree under local_root that stands in for
+#             the tablet (Sketches/). No tablet needed; this is the default
+#             so a fresh install never touches a cloud.
+# env: PAPERLOOP_BACKEND_KIND
+kind = "local"
+
+# rmapi binary: a name on PATH or an absolute path. Pair it once by running it
+# interactively (see README.md). env: PAPERLOOP_BACKEND_RMAPI_PATH
+rmapi_path = "rmapi"
+
+# Empty = reMarkable cloud. Set to your rmfakecloud base URL for sync B; it is
+# passed to rmapi as RMAPI_HOST. Example: "http://rmfakecloud.lan:3000"
+# env: PAPERLOOP_BACKEND_RMAPI_HOST
+rmapi_host = ""
+
+# Root of the local backend's folder tree. env: PAPERLOOP_BACKEND_LOCAL_ROOT
+local_root = "~/.local/share/paperloop/tablet"
+
+[claude]
+# Model that reads sketches and markup and writes the CAD script.
+# env: PAPERLOOP_CLAUDE_MODEL
+model = "claude-opus-5-5"
+
+# File holding the Anthropic API key (one line, mode 600). Only read when
+# $ANTHROPIC_API_KEY is unset. env: PAPERLOOP_CLAUDE_API_KEY_FILE
+api_key_file = "~/.config/paperloop/anthropic_key"
+
+[integration]
+# Your own service that is told when a drawing or a finished part is ready
+# (with the STEP, STL and script attached) and when something needs
+# attention. One HTTP endpoint, see docs/integration.md;
+# examples/integration/ has a starter server.
+# "" = no integration: events are appended to events_log.
+# env: PAPERLOOP_INTEGRATION_URL
+url = ""
+# File holding a bearer token sent as "Authorization: Bearer ..." (optional).
+# env: PAPERLOOP_INTEGRATION_TOKEN_FILE
+token_file = ""
+# JSON-lines file events go to when url is "".
+# env: PAPERLOOP_INTEGRATION_EVENTS_LOG
+events_log = "~/.local/share/paperloop/events.jsonl"
+
+[server]
+# Address the watch command's HTTP server listens on: the settings site
+# (GET /), webhook triggers (POST /hook/sync runs a pass now) and /healthz.
+# The settings site has no login: keep this on localhost or a trusted
+# network. Docker sets 0.0.0.0:8793 and publishes it on 127.0.0.1 only.
+# env: PAPERLOOP_SERVER_LISTEN
+listen = "127.0.0.1:8793"
+# true: the settings site shows status but cannot save or run anything.
+# env: PAPERLOOP_SERVER_READ_ONLY
+read_only = false
+# Extra host names the site answers to, space-separated. It always answers
+# to localhost and to IP addresses; a request for any other name (a reverse
+# proxy's, or "myserver.lan") is refused unless listed here. This is what
+# stops a web page from reaching the site through DNS rebinding.
+# env: PAPERLOOP_SERVER_ALLOWED_HOSTS
+allowed_hosts = ""
+
+[poll]
+# How often the watch command polls the backend when no webhook arrives.
+# "0s" disables polling (webhook-only). env: PAPERLOOP_POLL_INTERVAL
+interval = "5m"
+
+[state]
+# JSON file remembering what has been processed (keeps passes idempotent).
+# env: PAPERLOOP_STATE_PATH
+path = "~/.local/share/paperloop/state.json"
+
+[work]
+# Scratch space for downloads, page renders and CAD runs.
+# env: PAPERLOOP_WORK_DIR
+dir = "~/.cache/paperloop"
+
+[pdf]
+# Page geometry of the drawing sheets:
+#   "rm2"      - reMarkable 2, 1404x1872 px, 226 dpi
+#   "paperpro" - reMarkable Paper Pro, 1620x2160 px, 229 dpi
+# env: PAPERLOOP_PDF_DEVICE
+device = "rm2"
+
+[cad]
+# Hard time limit for one run of model-generated build123d code. The code
+# always runs in a subprocess in a temp dir; it is killed after this.
+# env: PAPERLOOP_CAD_TIMEOUT
+timeout = "2m"
+
+# Where a part's files go when its newest rev drawing is marked FINAL on the
+# tablet: <dir>/<model>/ holds the final rev (STEP, STL, PNG, .py, drawing),
+# <dir>/<model>/Revisions/rev X/ every earlier rev. On the tablet the same
+# happens under /Sketches/Finished/<model>/. env: PAPERLOOP_CAD_FINISHED_DIR
+finished_dir = "~/paperloop/finished"
+

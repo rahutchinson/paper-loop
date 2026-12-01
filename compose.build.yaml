@@ -1,0 +1,6 @@
+# Override: build the image from this checkout instead of pulling it.
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+services:
+  paperloop:
+    build: .
+    image: paperloop:local

@@ -1,0 +1,11 @@
+{
+  "ID": "5b4f2a1e-9c3d-4e2f-8a6b-1c2d3e4f5a6b",
+  "Name": "Inbox Notes",
+  "Version": 12,
+  "ModifiedClient": "2026-11-22T21:14:03.123456Z",
+  "Type": "DocumentType",
+  "CurrentPage": 2,
+  "Starred": false,
+  "Parent": "0e2b7c55-4d1a-4b8e-9f60-aa11bb22cc33",
+  "Tags": null
+}

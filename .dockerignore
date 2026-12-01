@@ -1,0 +1,8 @@
+.git
+build
+data
+**/__pycache__
+**/.venv
+deploy/rmfakecloud/data
+deploy/rmfakecloud/env
+*.pdf

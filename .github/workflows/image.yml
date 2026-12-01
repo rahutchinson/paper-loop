@@ -1,0 +1,113 @@
+# Builds the container image for amd64 and arm64, runs the self-test inside
+# it, and publishes it to ghcr.io/<owner>/<repo>:
+#
+#   push to main      ->  :main
+#   tag vX.Y.Z        ->  :X.Y.Z and :latest, plus a GitHub release
+#
+# Each architecture is built on its own native runner and pushed under an
+# arch-suffixed tag; the last job joins them into one multi-arch tag.
+name: image
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - id: ref
+        run: |
+          image=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version=${GITHUB_REF_NAME#v}; else version=$GITHUB_REF_NAME; fi
+          version=$(echo "$version" | tr '/' '-')
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: paperloop:ci
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,scope=${{ matrix.arch }},mode=max
+      - name: Self-test in the image
+        run: docker run --rm paperloop:ci paperloop selftest
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          provenance: false
+          tags: ${{ steps.ref.outputs.image }}:${{ steps.ref.outputs.version }}-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+          cache-from: type=gha,scope=${{ matrix.arch }}
+
+  publish:
+    needs: build
+    # Publish whatever architectures built, so one failing does not block the other.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Join the architectures
+        run: |
+          set -eu
+          image=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version=${GITHUB_REF_NAME#v}; else version=$GITHUB_REF_NAME; fi
+          version=$(echo "$version" | tr '/' '-')
+          sources=""
+          for arch in amd64 arm64; do
+            if docker buildx imagetools inspect "$image:$version-$arch" >/dev/null 2>&1; then
+              sources="$sources $image:$version-$arch"
+            else
+              echo "::warning::no $arch image for $version"
+            fi
+          done
+          [ -n "$sources" ] || { echo "no architecture was built" >&2; exit 1; }
+          tags="-t $image:$version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tags="$tags -t $image:latest"; fi
+          docker buildx imagetools create $tags $sources
+          docker buildx imagetools inspect "$image:$version"
+      - name: GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes

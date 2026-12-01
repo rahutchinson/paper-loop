@@ -1,0 +1,20 @@
+[Unit]
+Description=paper-loop: watch rmfakecloud user %i for new syncs
+
+# rmfakecloud has no outgoing "sync happened" webhook. It appends one line
+# to <DATADIR>/users/<user>/sync/.root.history every time a client (tablet
+# or rmapi) commits a new root. But this file also gets IN_CLOSE_WRITE on
+# every root READ: rmfakecloud flocks it for each root load/store, and its
+# lock opens the file O_RDWR, so closing the lock raises the event with
+# nothing written. The service therefore only POSTs to paperloop when the
+# file grew (deploy/rmfakecloud-hook.sh); otherwise paperloop's own rmapi
+# reads would re-trigger it forever.
+# Enable with: systemctl --user enable --now paperloop-rmfakecloud@<user>.path
+# where <user> is the directory name under deploy/rmfakecloud/data/users/.
+
+[Path]
+PathChanged=%h/paper-loop/deploy/rmfakecloud/data/users/%i/sync/.root.history
+Unit=paperloop-rmfakecloud@%i.service
+
+[Install]
+WantedBy=paths.target

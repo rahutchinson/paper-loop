@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paper-loop</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='3' width='20' height='26' rx='2' fill='%23f6f3ec' stroke='%231d1b18' stroke-width='2'/%3E%3Cpath d='M10 10h12M10 15h12M10 20h7' stroke='%231d1b18' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --paper: #f6f3ec;
+    --sheet: #fffdf8;
+    --ink: #1d1b18;
+    --ink-2: #57534b;
+    --ink-3: #8b867b;
+    --rule: #dcd6c8;
+    --rule-2: #ebe6da;
+    --accent: #2f5d50;
+    --accent-ink: #fffdf8;
+    --warn: #9a4a14;
+    --bad: #a3271f;
+    --good: #2f6b3a;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #191816; --sheet: #22211e; --ink: #ece8df; --ink-2: #b7b1a4; --ink-3: #8a8478;
+      --rule: #3a3833; --rule-2: #2d2b27; --accent: #8cc4b2; --accent-ink: #12221d;
+      --warn: #e0a46c; --bad: #ef8a80; --good: #8fcf98;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--sans); }
+  header { border-bottom: 1px solid var(--rule); background: var(--sheet); }
+  .bar { max-width: 980px; margin: 0 auto; padding: 18px 24px 0; display: flex; align-items: flex-end; gap: 28px; flex-wrap: wrap; }
+  h1 { font: 600 26px/1 var(--serif); letter-spacing: -0.01em; margin: 0 0 14px; }
+  h1 small { font: 400 13px var(--sans); color: var(--ink-3); margin-left: 10px; letter-spacing: 0; }
+  nav { display: flex; gap: 2px; margin-left: auto; }
+  nav button { font: 500 14px var(--sans); color: var(--ink-2); background: none; border: 0; padding: 10px 14px 12px; cursor: pointer; border-bottom: 2px solid transparent; }
+  nav button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+  nav button:hover { color: var(--ink); }
+  main { max-width: 980px; margin: 0 auto; padding: 24px; }
+  section[hidden] { display: none; }
+  h2 { font: 600 19px var(--serif); margin: 28px 0 10px; }
+  h2:first-child { margin-top: 0; }
+  .card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; }
+  .muted { color: var(--ink-3); }
+  .mono { font-family: var(--mono); font-size: 13px; }
+  .banner { padding: 12px 16px; border-radius: 6px; margin-bottom: 18px; border: 1px solid; }
+  .banner.bad { border-color: var(--bad); color: var(--bad); background: color-mix(in srgb, var(--bad) 7%, var(--sheet)); }
+  .banner.note { border-color: var(--rule); background: var(--sheet); color: var(--ink-2); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+  .steps { margin: 0; padding: 14px 18px 12px 38px; }
+  .steps li { padding: 3px 0; color: var(--ink-2); }
+  .steps strong { color: var(--ink); }
+  .actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  button.btn { font: 500 13.5px var(--sans); padding: 7px 12px; border-radius: 5px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink); cursor: pointer; }
+  button.btn:hover { border-color: var(--ink-3); }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button.btn:disabled { opacity: .5; cursor: default; }
+  .checks { list-style: none; margin: 0; padding: 0; }
+  .checks li { display: grid; grid-template-columns: 22px 150px 1fr; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--rule-2); align-items: baseline; }
+  .checks li:first-child { border-top: 0; }
+  .checks .fix { grid-column: 3; color: var(--warn); font-size: 13.5px; }
+  .tick { font-weight: 700; }
+  .ok { color: var(--good); } .no { color: var(--bad); }
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 4px 12px; padding: 14px 16px; font-size: 14px; }
+  .kv dt { color: var(--ink-3); } .kv dd { margin: 0; overflow-wrap: anywhere; }
+  /* settings */
+  .sec { margin-bottom: 18px; }
+  .sec h3 { font: 600 16px var(--serif); margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--rule); text-transform: capitalize; }
+  .field { display: grid; grid-template-columns: 210px 1fr; gap: 6px 18px; padding: 12px 16px; border-top: 1px solid var(--rule-2); }
+  .sec .field:first-of-type { border-top: 0; }
+  .field label { font: 500 13.5px var(--mono); padding-top: 7px; overflow-wrap: anywhere; }
+  .field .help { grid-column: 2; font-size: 13px; color: var(--ink-3); }
+  .field .env { grid-column: 2; font-size: 12.5px; color: var(--warn); }
+  .field input[type=text], .field select, .field textarea { width: 100%; font: 13.5px var(--mono); color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 5px; padding: 7px 9px; }
+  .field textarea { min-height: 64px; resize: vertical; }
+  .field input:focus, .field select:focus, .field textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .field.changed label::after { content: " •"; color: var(--accent); }
+  .field input[disabled], .field select[disabled], .field textarea[disabled] { opacity: .6; }
+  .savebar { position: sticky; bottom: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 10px 14px; display: flex; gap: 12px; align-items: center; margin-top: 8px; box-shadow: 0 -6px 18px -12px rgb(0 0 0 / .35); }
+  .savebar .msg { flex: 1; font-size: 13.5px; color: var(--ink-2); }
+  .savebar .msg.err { color: var(--bad); }
+  /* tables */
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font: 600 12px var(--sans); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); padding: 10px 12px; border-bottom: 1px solid var(--rule); }
+  td { padding: 9px 12px; border-top: 1px solid var(--rule-2); vertical-align: top; }
+  td.nowrap { white-space: nowrap; }
+  td .btn { padding: 3px 8px; font-size: 12.5px; }
+  pre.log { margin: 0; padding: 14px 16px; font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 520px; overflow: auto; }
+  .empty { padding: 18px 16px; color: var(--ink-3); }
+  .pill { font: 500 11.5px var(--sans); padding: 1px 7px; border-radius: 99px; border: 1px solid var(--rule); color: var(--ink-2); }
+  .pill.run { border-color: var(--accent); color: var(--accent); }
+  @media (max-width: 640px) {
+    .field { grid-template-columns: 1fr; } .field .help, .field .env { grid-column: 1; }
+    .checks li { grid-template-columns: 22px 1fr; } .checks li > :nth-child(3), .checks .fix { grid-column: 2; }
+    nav { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>paper-loop<small id="sub"></small></h1>
+    <nav role="tablist">
+      <button role="tab" data-tab="status" aria-selected="true">Status</button>
+      <button role="tab" data-tab="settings">Settings</button>
+      <button role="tab" data-tab="docs">Documents</button>
+      <button role="tab" data-tab="activity">Activity</button>
+    </nav>
+  </div>
+</header>
+<main>
+  <div id="banner"></div>
+
+  <section id="tab-status">
+    <h2>The loop</h2>
+    <div class="card"><ol class="steps" id="steps"></ol>
+      <div class="actions" style="padding:0 16px 14px">
+        <button class="btn" data-run="template" title="Uploads a blank 3-page sketch template to duplicate on the tablet">Send the sketch template</button>
+        <span class="muted" id="runmsg"></span>
+      </div>
+    </div>
+    <h2>Sync</h2>
+    <div class="card"><dl class="kv" id="watch"></dl>
+      <div class="actions" style="padding:0 16px 14px"><button class="btn" data-run="sync">Sync now</button></div>
+    </div>
+    <h2>Setup</h2>
+    <div class="card"><ul class="checks" id="checks"></ul></div>
+  </section>
+
+  <section id="tab-settings" hidden>
+    <p class="muted" id="cfgpath" style="margin-top:0"></p>
+    <div id="form"></div>
+    <div class="savebar">
+      <span class="msg" id="savemsg">No changes.</span>
+      <button class="btn" id="revert" disabled>Revert</button>
+      <button class="btn primary" id="save" disabled>Save and reload</button>
+    </div>
+  </section>
+
+  <section id="tab-docs" hidden>
+    <p class="muted" style="margin-top:0">Every document tracked in the tablet folder, and what the next pass does with it.</p>
+    <div class="card" id="doclist"></div>
+  </section>
+
+  <section id="tab-activity" hidden>
+    <h2>Events</h2>
+    <p class="muted" id="eventsnote"></p>
+    <div class="card" id="events"></div>
+    <h2>Log</h2>
+    <div class="card"><pre class="log" id="log"></pre></div>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let readOnly = false;
+
+async function api(path, opts = {}) {
+  const init = { ...opts, headers: { "X-Paperloop": "1", ...(opts.body ? { "Content-Type": "application/json" } : {}) } };
+  const r = await fetch(path, init);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+function fmtTime(iso) {
+  if (!iso) return "–";
+  const d = new Date(iso), now = new Date();
+  const same = d.toDateString() === now.toDateString();
+  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return same ? `today ${t}` : `${d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} ${t}`;
+}
+
+// --- tabs
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.tab));
+function show(tab) {
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
+  document.querySelectorAll("main > section").forEach(s => s.hidden = s.id !== "tab-" + tab);
+  history.replaceState(null, "", "#" + tab);
+  ({ status: loadStatus, settings: loadSettings, docs: loadDocs, activity: loadActivity })[tab]();
+}
+
+// --- status
+async function loadStatus() {
+  let s;
+  try { s = await api("/api/status"); } catch (e) { banner(`Cannot reach paper-loop: ${e.message}`); return; }
+  readOnly = s.read_only;
+  $("#sub").textContent = s.dry_run ? "dry run" : (s.timezone || "");
+  banner(s.error ? `Sync is not running: ${s.error}` : "", s.error ? "bad" : "");
+  $("#steps").innerHTML = `
+    <li><strong>Sketch.</strong> Draw a part with its dimensions in a notebook in <span class="mono">${esc(s.folder)}</span> on the tablet. The notebook's name is the part's name.</li>
+    <li><strong>Get rev A.</strong> After the next sync a drawing sheet, <span class="mono">&lt;name&gt; rev A</span>, appears next to it, and the STEP and STL files go out as a <span class="mono">ready</span> event.</li>
+    <li><strong>Mark it up.</strong> Write changes on the newest rev sheet: cross out, re-dimension, answer the questions, redraw. The next sync makes rev B, and so on.</li>
+    <li><strong>Finish.</strong> Tick FINAL on a rev. The part and its revisions are filed in <span class="mono">${esc(s.finished_dir || "the work folder")}</span> and cleared from the tablet folder.</li>`;
+  const w = s.watch;
+  $("#watch").innerHTML = w ? `
+    <dt>Backend</dt><dd>${esc(w.backend)}</dd>
+    <dt>Last pass</dt><dd>${fmtTime(w.last_pass)}${w.running ? ' <span class="pill run">running</span>' : ""}</dd>
+    <dt>Polling</dt><dd>every ${esc(w.poll_interval)}</dd>
+    <dt>Passes / hooks</dt><dd>${w.passes} / ${w.hooks}</dd>
+    ${w.last_error ? `<dt>Last error</dt><dd class="no">${esc(w.last_error)}</dd>` : ""}` : `<dt>State</dt><dd>not running</dd>`;
+  $("#checks").innerHTML = (s.checks || []).map(c => `
+    <li><span class="tick ${c.ok ? "ok" : "no"}">${c.ok ? "✓" : "✗"}</span><strong>${esc(c.name)}</strong><span>${esc(c.detail)}</span>
+    ${c.fix ? `<span class="fix">${esc(c.fix)}</span>` : ""}</li>`).join("");
+  document.querySelectorAll("[data-run]").forEach(b => { b.disabled = readOnly || !w; b.onclick = () => run(b); });
+}
+
+async function run(b) {
+  const what = b.dataset.run, msg = $("#runmsg");
+  b.disabled = true;
+  try {
+    const r = await api(`/api/run/${what}`, { method: "POST" });
+    if (what === "template") msg.textContent = `Sent to ${r.uploaded}.`;
+  } catch (e) { alert(e.message); }
+  setTimeout(loadStatus, 800);
+}
+
+function banner(msg, kind = "bad") {
+  $("#banner").innerHTML = msg ? `<div class="banner ${kind}">${esc(msg)}</div>` : "";
+}
+
+// --- settings
+let fields = [], original = {};
+const sectionNotes = {
+  integration: "Where finished drawings, CAD files and alerts are sent.",
+};
+const long = new Set();
+async function loadSettings() {
+  let s;
+  try { s = await api("/api/settings"); } catch (e) { banner(e.message); return; }
+  readOnly = s.read_only;
+  fields = s.fields;
+  original = Object.fromEntries(fields.map(f => [id(f), f.file]));
+  $("#cfgpath").innerHTML = `Saved to <span class="mono">${esc(s.path)}</span>. Paths, files and server settings are changed in that file or the environment, not here.`;
+  const bySec = {};
+  fields.forEach(f => (bySec[f.section] ||= []).push(f));
+  $("#form").innerHTML = Object.entries(bySec).map(([sec, fs]) => `
+    <div class="card sec"><h3>${esc(sec)}</h3>
+      ${sectionNotes[sec] ? `<div class="field" style="border-top:0"><span></span><span class="help" style="grid-column:2">${esc(sectionNotes[sec])}</span></div>` : ""}
+      ${fs.map(fieldHTML).join("")}
+    </div>`).join("");
+  $("#form").querySelectorAll("[data-id]").forEach(el => el.addEventListener("input", dirty));
+  dirty();
+}
+const id = f => `${f.section}.${f.key}`;
+function fieldHTML(f) {
+  const k = id(f), dis = readOnly || f.env_set || f.locked ? "disabled" : "";
+  let input;
+  if (f.type === "bool") {
+    input = `<select data-id="${k}" ${dis}><option value="false">false</option><option value="true" ${f.file ? "selected" : ""}>true</option></select>`;
+  } else if (f.choices) {
+    input = `<select data-id="${k}" ${dis}>${f.choices.map(c => `<option ${c === f.file ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>`;
+  } else if (long.has(k)) {
+    input = `<textarea data-id="${k}" ${dis} spellcheck="false">${esc(f.file)}</textarea>`;
+  } else {
+    input = `<input type="text" data-id="${k}" value="${esc(f.file)}" ${dis} spellcheck="false" placeholder="${esc(f.default === "" ? "(empty)" : f.default)}">`;
+  }
+  return `<div class="field" id="f-${k.replace(".", "-")}">
+    <label>${esc(f.key)}</label>${input}
+    ${f.help ? `<div class="help">${esc(f.help)}</div>` : ""}
+    ${f.env_set ? `<div class="env">Set by ${esc(f.env)} = ${esc(f.value)}</div>` : f.locked ? `<div class="env">Change in the config file or with ${esc(f.env)}.</div>` : ""}
+  </div>`;
+}
+function current() {
+  const out = {};
+  $("#form").querySelectorAll("[data-id]").forEach(el => {
+    const f = fields.find(x => id(x) === el.dataset.id);
+    let v = el.value;
+    if (f.type === "bool") v = v === "true";
+    out[el.dataset.id] = v;
+  });
+  return out;
+}
+function changes() {
+  const cur = current(), ch = {};
+  for (const [k, v] of Object.entries(cur)) if (v !== original[k]) ch[k] = v;
+  return ch;
+}
+function dirty() {
+  const ch = changes(), n = Object.keys(ch).length;
+  document.querySelectorAll(".field").forEach(el => el.classList.remove("changed"));
+  Object.keys(ch).forEach(k => document.getElementById("f-" + k.replace(".", "-"))?.classList.add("changed"));
+  $("#save").disabled = readOnly || !n;
+  $("#revert").disabled = !n;
+  const m = $("#savemsg");
+  m.className = "msg";
+  m.textContent = readOnly ? "Read-only (server.read_only)." : n ? `${n} unsaved change${n > 1 ? "s" : ""}.` : "No changes.";
+}
+$("#revert").onclick = loadSettings;
+$("#save").onclick = async () => {
+  const m = $("#savemsg");
+  $("#save").disabled = true;
+  try {
+    const r = await api("/api/settings", { method: "PUT", body: JSON.stringify({ values: changes() }) });
+    await loadSettings();
+    m.className = "msg"; m.textContent = r.note[0].toUpperCase() + r.note.slice(1) + ".";
+  } catch (e) {
+    m.className = "msg err"; m.textContent = e.message; $("#save").disabled = false;
+  }
+};
+window.addEventListener("beforeunload", e => { if (fields.length && Object.keys(changes()).length && !$("#tab-settings").hidden) e.preventDefault(); });
+
+// --- documents
+async function loadDocs() {
+  let s;
+  try { s = await api("/api/docs"); } catch (e) { $("#doclist").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (!s.docs.length) { $("#doclist").innerHTML = `<div class="empty">No documents tracked yet. They appear after the first sync pass.</div>`; return; }
+  $("#doclist").innerHTML = `<table><thead><tr><th>Document</th><th>Flow</th><th>Downloads</th><th>Last</th><th>Next pass</th><th></th></tr></thead><tbody>
+    ${s.docs.map(d => `<tr>
+      <td><span class="muted">${esc(d.Folder)}/</span>${esc(d.Name)}</td><td>${esc(d.Flow)}</td><td>${d.Downloads}</td>
+      <td class="nowrap">${fmtTime(d.LastDownload)}</td><td>${esc(d.Next)}</td>
+      <td class="nowrap">${d.Status === "ignored"
+        ? `<button class="btn" data-op="unignore" data-name="${esc(d.Name)}">Unignore</button>`
+        : `<button class="btn" data-op="resync" data-name="${esc(d.Name)}">Re-read</button> <button class="btn" data-op="ignore" data-name="${esc(d.Name)}">Ignore</button>`}</td>
+    </tr>`).join("")}</tbody></table>`;
+  $("#doclist").querySelectorAll("[data-op]").forEach(b => {
+    b.disabled = readOnly;
+    b.onclick = async () => {
+      try { await api(`/api/docs/${b.dataset.op}`, { method: "POST", body: JSON.stringify({ name: b.dataset.name }) }); loadDocs(); }
+      catch (e) { alert(e.message); }
+    };
+  });
+}
+
+// --- activity
+async function loadActivity() {
+  const [ev, lg] = await Promise.all([api("/api/events").catch(() => null), api("/api/logs").catch(() => null)]);
+  if (ev && ev.integration) {
+    $("#eventsnote").innerHTML = `Events are sent to <span class="mono">${esc(ev.integration)}</span>.`;
+    $("#events").innerHTML = `<div class="empty">See your integration for what it received.</div>`;
+  } else if (ev) {
+    $("#eventsnote").textContent = "No integration is set, so events are kept in the events log. Newest first.";
+    $("#events").innerHTML = ev.events.length ? `<table><thead><tr><th>When</th><th>Type</th><th>Title</th><th>From</th></tr></thead><tbody>
+      ${ev.events.slice().reverse().map(e => `<tr><td class="nowrap">${fmtTime(e.at)}</td><td>${esc(e.type)}</td>
+        <td>${esc(e.title)}${e.body ? `<div class="muted">${esc(e.body.slice(0, 240))}</div>` : ""}</td>
+        <td>${e.source ? esc(`${e.source.doc}${e.source.page ? " p" + e.source.page : ""}`) : ""}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="empty">Nothing yet. Sketch a part in /Sketches on the tablet and sync.</div>`;
+  }
+  const log = $("#log");
+  log.textContent = lg ? lg.lines.join("\n") || "(empty)" : "(unavailable)";
+  log.scrollTop = log.scrollHeight;
+}
+
+{ const t = location.hash.slice(1); show(["status", "settings", "docs", "activity"].includes(t) ? t : "status"); }
+setInterval(() => { if (!$("#tab-status").hidden) loadStatus(); }, 10000);
+</script>
+</body>
+</html>

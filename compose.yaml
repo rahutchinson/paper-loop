@@ -1,0 +1,24 @@
+# docker compose up -d, then open http://127.0.0.1:8793/
+#
+# Uses the published image. To build it from this checkout instead:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+#
+# .env next to this file:
+#   ANTHROPIC_API_KEY=sk-ant-...   # required: nothing runs without a key
+#   TZ=Europe/Berlin               # the date printed on each sheet is local time
+#   PUID=1000                      # owner of ./data on the host
+#   PGID=1000
+services:
+  paperloop:
+    image: ghcr.io/rahutchinson/paper-loop:latest
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      TZ: ${TZ:-UTC}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports:
+      # The settings site has no login: keep it on localhost (or put an
+      # authenticating proxy in front) unless the network is trusted.
+      - "127.0.0.1:8793:8793"
+    volumes:
+      - ./data:/data

@@ -1,0 +1,30 @@
+# paper-loop as a systemd user service. Assumes the repo is cloned to
+# ~/paper-loop and built there (go build -o paperloop ./cmd/paperloop);
+# change the two paths below if it lives elsewhere.
+#
+#   mkdir -p ~/.config/systemd/user ~/.config/paperloop
+#   cp deploy/systemd/paperloop-watch.service ~/.config/systemd/user/
+#   printf 'ANTHROPIC_API_KEY=sk-ant-...\n' > ~/.config/paperloop/env && chmod 600 ~/.config/paperloop/env
+#   systemctl --user daemon-reload && systemctl --user enable --now paperloop-watch
+#   loginctl enable-linger "$USER"     # keep it running when you are logged out
+[Unit]
+Description=paper-loop: settings site and sync loop for sketch-to-CAD on a reMarkable
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/paper-loop
+# User units get a bare PATH; rmapi, uv and pdftoppm live in these.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Config is ~/.config/paperloop/paperloop.toml (created by the settings
+# site on the first save). Optional per-machine extras go in this file:
+#   ANTHROPIC_API_KEY=...            (or use claude.api_key_file instead)
+#   RMAPI_CONFIG=%h/.config/rmapi/rmfakecloud.conf   (rmfakecloud token file)
+EnvironmentFile=-%h/.config/paperloop/env
+ExecStart=%h/paper-loop/paperloop watch
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
