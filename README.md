@@ -258,9 +258,11 @@ paperloop version                       # include it when you open an issue
 
 ## Contributing
 
-Issues and pull requests are welcome. Please include `paperloop version`
-in an issue. [CONTRIBUTING.md](CONTRIBUTING.md) has the code layout and
-how to run the tests.
+Issues and pull requests are welcome. Fork the repo, make your change on a
+branch, and open a pull request against `main`; the maintainer reviews and
+merges every change. Please include `paperloop version` in an issue. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the checks to run, how pull
+requests are merged, the code layout and the tests.
 
 ## License
 

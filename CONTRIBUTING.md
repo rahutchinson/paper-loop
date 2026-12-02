@@ -1,9 +1,45 @@
 # Contributing
 
-Issues and pull requests are welcome. Before sending a change, `go test
-./...` and `paperloop selftest` should pass; CI runs `gofmt`, `go vet` and
-`go test -short ./...`, and the image build runs the self-test inside the
-container.
+Issues and pull requests are welcome. paper-loop has one maintainer
+(@rahutchinson), who reviews and merges every change. Nobody else pushes
+to this repo: contributions come in as pull requests from forks.
+
+## Reporting a bug
+
+Open an issue with `paperloop version`, what you did, what you expected
+and what happened. Logs from `paperloop doctor` or `paperloop --dry-run
+sync` help. Remove your API key, tablet token and anything private before
+pasting.
+
+## Sending a change
+
+1. For anything bigger than a small fix, open an issue first so we can
+   agree on the approach before you spend time on it.
+2. Fork the repo and create a branch from `main`.
+3. Make the change. Keep it focused: one fix or feature per pull request.
+4. Check it:
+   ```sh
+   gofmt -l .           # prints nothing
+   go vet ./...
+   go test ./...        # the render, CAD and selftest tests need uv
+   go build -o paperloop ./cmd/paperloop && ./paperloop selftest
+   ```
+5. Open a pull request against `main` and fill in the template.
+
+## How pull requests are merged
+
+- `main` is protected. Every change goes through a pull request, CI
+  (`gofmt`, `go vet`, `go test -short`) must pass, and the maintainer
+  must approve it.
+- CI does not run on a first-time contributor's pull request until the
+  maintainer approves the run.
+- The maintainer may ask for changes, push small fixes to your branch
+  (leave "Allow edits by maintainers" on), or close a pull request that
+  doesn't fit the project.
+- Merged changes ship in the next tagged release (`ghcr.io/rahutchinson/paper-loop`).
+
+By contributing you agree that your work is released under the
+[MIT license](LICENSE).
 
 ## Architecture
 
