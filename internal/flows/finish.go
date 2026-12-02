@@ -105,8 +105,9 @@ func (f *Flows) finishPart(ctx context.Context, base string, finalDoc core.Doc, 
 // fileRevisions files every rev of model found in srcDirs: the final rev's
 // files into <finishedDir>/<model>/, the others into
 // <finishedDir>/<model>/Revisions/rev X/. A rev's files are
-// "<model> rev X.{pdf,json,step,stl,png,py}"; revs made before files were
-// named after the drawing have "<part>_rev_X.*" instead, with <part> from
+// "<model> rev X.{pdf,json}" plus "<model>_rev_X.{step,stl,png,py}" (spaces
+// as underscores); revs made before files were named after the drawing
+// have "<part>_rev_X.*" instead, with <part> from
 // that rev's JSON record. With move the files are moved (a real finish);
 // without it they are copied (a dry run). Already-filed files are skipped,
 // so a retried pass picks up where it stopped. Returns the final rev's file
@@ -139,9 +140,9 @@ func (f *Flows) fileRevisions(srcDirs []string, finishedDir, model, finalRev str
 			return nil, err
 		}
 		sheet := fmt.Sprintf("%s rev %s", model, rev)
-		var names []string
-		for _, ext := range []string{".pdf", ".json", ".step", ".stl", ".png", ".py"} {
-			names = append(names, sheet+ext)
+		names := []string{sheet + ".pdf", sheet + ".json"}
+		for _, ext := range []string{".step", ".stl", ".png", ".py"} {
+			names = append(names, fileStem(sheet)+ext)
 		}
 		// Older revs: the part name comes from the rev's record, still in
 		// a source dir or already filed in dst by an earlier, interrupted pass.
@@ -157,7 +158,12 @@ func (f *Flows) fileRevisions(srcDirs []string, finishedDir, model, finalRev str
 				}
 			}
 		}
+		seen := map[string]bool{}
 		for _, n := range names {
+			if seen[n] {
+				continue // a legacy part name can give the same stem
+			}
+			seen[n] = true
 			to := filepath.Join(dst, n)
 			for _, dir := range srcDirs {
 				src := filepath.Join(dir, n)

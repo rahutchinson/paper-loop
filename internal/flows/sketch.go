@@ -228,11 +228,11 @@ func (f *Flows) sketchDoc(ctx context.Context, scope, base string, doc core.Doc,
 	markPages()
 	os.Remove(cache)
 
-	// Attachments share the drawing's name ("<name> rev X.step", ...): the
-	// notebook name is unique on the tablet, so two parts never overwrite
-	// each other's files, and the files are found under the name the
-	// designer gave the part.
-	stem := sheetName
+	// Attachments are named after the drawing, spaces as underscores
+	// ("<name>_rev_X.step", ...): the notebook name is unique on the
+	// tablet, so two parts never overwrite each other's files, and the
+	// files are found under the name the designer gave the part.
+	stem := fileStem(sheetName)
 	var files []string
 	for _, a := range [][2]string{{res.STEP, ".step"}, {res.STL, ".stl"}, {res.PNG, ".png"}, {res.Script, ".py"}} {
 		if a[0] == "" {
@@ -330,7 +330,7 @@ func loadRevRecord(dirs []string, docName, rev string) (core.SketchResult, error
 		}
 	}
 	for _, dir := range dirs {
-		if b, err := os.ReadFile(filepath.Join(dir, sheet+".py")); err == nil {
+		if b, err := os.ReadFile(filepath.Join(dir, fileStem(sheet)+".py")); err == nil {
 			sr.Build123d = string(b)
 			return sr, nil
 		}
@@ -352,6 +352,11 @@ func loadRevRecord(dirs []string, docName, rev string) (core.SketchResult, error
 	sr.PartName = strings.TrimSuffix(filepath.Base(matches[0]), "_rev_"+rev+".py")
 	return sr, nil
 }
+
+// fileStem is the file name stem of a rev's CAD files: the drawing's name
+// with spaces as underscores ("Shelf bracket rev B" -> "Shelf_bracket_rev_B").
+// The drawing PDF keeps the spaces, since its name is the tablet's.
+func fileStem(sheet string) string { return strings.ReplaceAll(sheet, " ", "_") }
 
 func copyFile(src, dst string) error {
 	b, err := os.ReadFile(src)

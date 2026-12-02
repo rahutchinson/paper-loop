@@ -392,7 +392,7 @@ func TestLoadRevRecordFallsBackToSingleScript(t *testing.T) {
 		t.Fatalf("fallback = %+v, %v", sr, err)
 	}
 	// A script named after the drawing beats the old "*_rev_X.py" guess.
-	os.WriteFile(filepath.Join(out, "Plate rev A.py"), []byte("print(2)"), 0o644)
+	os.WriteFile(filepath.Join(out, "Plate_rev_A.py"), []byte("print(2)"), 0o644)
 	if sr, _ := loadRevRecord(dirs, "Plate rev A", "A"); sr.Build123d != "print(2)" {
 		t.Fatalf("drawing-named script not preferred: %+v", sr)
 	}
@@ -462,7 +462,7 @@ func TestSketchFinalFilesThePart(t *testing.T) {
 			t.Errorf("missing %s: %v", p, err)
 		}
 	}
-	for _, p := range []string{"Bracket/Bracket rev B.stl", "Bracket/Revisions/rev A/Bracket rev A.stl"} {
+	for _, p := range []string{"Bracket/Bracket_rev_B.stl", "Bracket/Revisions/rev A/Bracket_rev_A.stl"} {
 		if _, err := os.Stat(filepath.Join(finished, p)); err != nil {
 			t.Errorf("missing %s: %v", p, err)
 		}
@@ -500,17 +500,20 @@ func TestSamePartNameDoesNotShareFiles(t *testing.T) {
 	r.notebook("Sketches", "Right bracket", "r1", []fakes.NotebookPage{{ID: "a", RM: fakes.RM("line")}}, nil)
 	must(t)(r.f.Sketch(context.Background()))
 	out := filepath.Join(r.root, "work", "sketch", "out")
-	for _, n := range []string{"Left bracket rev A", "Right bracket rev A"} {
-		for _, ext := range []string{".step", ".stl", ".png", ".py", ".pdf", ".json"} {
-			if _, err := os.Stat(filepath.Join(out, n+ext)); err != nil {
-				t.Errorf("missing %s%s: %v", n, ext, err)
-			}
+	for _, n := range []string{
+		"Left bracket rev A.pdf", "Left bracket rev A.json",
+		"Left_bracket_rev_A.step", "Left_bracket_rev_A.stl", "Left_bracket_rev_A.png", "Left_bracket_rev_A.py",
+		"Right bracket rev A.pdf", "Right bracket rev A.json",
+		"Right_bracket_rev_A.step", "Right_bracket_rev_A.stl", "Right_bracket_rev_A.png", "Right_bracket_rev_A.py",
+	} {
+		if _, err := os.Stat(filepath.Join(out, n)); err != nil {
+			t.Errorf("missing %s: %v", n, err)
 		}
 	}
 	for _, p := range r.integ.PostsOfKind("ready") {
 		base := strings.TrimSuffix(p.Title, " ready")
 		for _, f := range p.Files {
-			if !strings.HasPrefix(f.Name, base+".") {
+			if strings.Contains(f.Name, " ") || !strings.HasPrefix(f.Name, fileStem(base)+".") {
 				t.Errorf("%q carries %q", p.Title, f.Name)
 			}
 		}
@@ -554,7 +557,7 @@ func TestDryRunFinalLeavesRealFilesAlone(t *testing.T) {
 	if _, err := os.Stat(finished); err == nil {
 		t.Fatal("dry run wrote to the real finished dir")
 	}
-	if _, err := os.Stat(filepath.Join(r.root, "work", "dry-run", "finished", "Bracket", "Bracket rev A.step")); err != nil {
+	if _, err := os.Stat(filepath.Join(r.root, "work", "dry-run", "finished", "Bracket", "Bracket_rev_A.step")); err != nil {
 		t.Fatalf("dry-run copy not filed: %v", err)
 	}
 	if !strings.Contains(printed.String(), `[dry-run] move "Bracket rev A" to /Sketches/Finished/Bracket`) {

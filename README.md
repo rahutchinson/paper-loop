@@ -160,12 +160,13 @@ get a sync within seconds, run rmfakecloud instead: see
 | What | Where |
 |---|---|
 | Drawing sheet for each rev | on the tablet, `/Sketches/<name> rev X` |
-| STEP, STL, PNG, script for each rev | `<work.dir>/sketch/out/<name> rev X.{step,stl,png,py}` (Docker: `data/cache/sketch/out/`), and attached to the `ready` event |
+| STEP, STL, PNG, script for each rev | `<work.dir>/sketch/out/<name>_rev_X.{step,stl,png,py}` (Docker: `data/cache/sketch/out/`), and attached to the `ready` event |
 | A part marked FINAL | `<cad.finished_dir>/<name>/` with earlier revs in `Revisions/`; on the tablet, `/Sketches/Finished/<name>/` |
 | Anything from `--dry-run` | `<work.dir>/dry-run/`, never mixed with the real revs |
 
-`<name>` is the notebook's name on the tablet, so every file of a rev
-shares the drawing's name: `Shelf bracket rev B.pdf`, `Shelf bracket rev B.step`, ...
+`<name>` is the notebook's name on the tablet with spaces as underscores,
+so a rev's files are named after its drawing: `Shelf bracket rev B` gives
+`Shelf_bracket_rev_B.step`, `.stl`, `.png` and `.py`.
 
 To have the files sent somewhere as they are made, point paper-loop at one
 small HTTP endpoint of your own, the [integration](docs/integration.md):

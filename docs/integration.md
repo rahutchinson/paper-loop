@@ -62,9 +62,9 @@ New types and fields may be added; ignore what you do not know and answer
 ### Attachments
 
 A `ready` event carries the rev's files: the STEP, the STL, a PNG view and
-the build123d script, named like the drawing: `<name> rev <X>.<ext>`, where
-`<name>` is the notebook's name on the tablet (for example
-`Shelf bracket rev B.step`). File names can contain spaces. An event with files is
+the build123d script, named after the drawing with spaces as underscores: `<name>_rev_<X>.<ext>`,
+where `<name>` is the notebook's name on the tablet (the drawing
+`Shelf bracket rev B` sends `Shelf_bracket_rev_B.step`). An event with files is
 sent as `multipart/form-data` instead of JSON: a form field `event`
 holding the JSON above, then one `files` part per file with its file name.
 
