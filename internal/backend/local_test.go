@@ -46,7 +46,6 @@ func TestLocalList(t *testing.T) {
 	old := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
 	newer := time.Date(2026, 11, 22, 21, 0, 0, 0, time.UTC)
 
-	// Unpacked notebook dir: Modified is the newest file inside.
 	nb := filepath.Join(inbox, "Notes")
 	mustWrite(t, filepath.Join(nb, "abc.content"), `{"fileType":"notebook"}`)
 	mustWrite(t, filepath.Join(nb, "abc", "p1.rm"), "rm")
@@ -134,7 +133,6 @@ func TestLocalDownload(t *testing.T) {
 	if b, _ := os.ReadFile(got); string(b) != "%PDF" || filepath.Base(got) != "Daily 2026-11-23.pdf" {
 		t.Errorf("got %q %q", got, b)
 	}
-	// Mutating the download leaves the source alone.
 	os.WriteFile(got, []byte("changed"), 0o644)
 	if b, _ := os.ReadFile(filepath.Join(root, "Daily", "Daily 2026-11-23.pdf")); string(b) != "%PDF" {
 		t.Error("download aliased source")
@@ -168,7 +166,6 @@ func TestLocalUploadReplacesSameName(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(daily, "Daily 2026-11-23.pdf")); string(b) != "%PDF new" {
 		t.Errorf("content = %q", b)
 	}
-	// Re-upload over itself works too.
 	mustWrite(t, src, "%PDF newer")
 	if err := l.Upload(ctx, src, "/Daily"); err != nil {
 		t.Fatal(err)

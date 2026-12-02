@@ -1,6 +1,4 @@
-// Command paperloop turns a hand sketch on a reMarkable tablet into a CAD
-// model and a drawing sheet, and marked-up sheets into the next revision.
-// See README.md.
+// Command paperloop turns reMarkable sketches into CAD models and drawings.
 package main
 
 import (
@@ -51,15 +49,12 @@ global flags (accepted anywhere on the line):
                   so you can see what it reads before anything is written
 `
 
-// globals are the flags accepted anywhere on the command line.
 type globals struct {
 	config     string
 	dryRun     bool
 	realClaude bool // with dryRun: real Claude instead of the stub
 }
 
-// splitGlobals pulls --config/--dry-run/--real-claude out of args wherever
-// they are.
 func splitGlobals(args []string) (globals, []string, error) {
 	var g globals
 	var rest []string
@@ -142,13 +137,11 @@ func run(ctx context.Context, argv []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// buildOpts say which parts a command needs.
 type buildOpts struct {
 	needVision bool
 	out        io.Writer
 }
 
-// build wires real (or dry-run) dependencies from the config.
 func build(cfg config.Config, g globals, o buildOpts) (*flows.Flows, error) {
 	if o.out == nil {
 		o.out = os.Stdout
@@ -194,7 +187,7 @@ func build(cfg config.Config, g globals, o buildOpts) (*flows.Flows, error) {
 	}
 	st = fileState
 
-	// The doc catalog decides what is downloaded; a dry run records nothing.
+	// A dry run records nothing, so it skips the catalog.
 	var cat *catalog.DB
 	if !g.dryRun {
 		if cat, err = catalog.Open(catalogPath(cfg)); err != nil {
@@ -226,8 +219,6 @@ func build(cfg config.Config, g globals, o buildOpts) (*flows.Flows, error) {
 	})
 }
 
-// newIntegration returns the webhook client, or the events log when no
-// webhook is configured.
 func newIntegration(cfg config.Config) (core.Integration, error) {
 	if cfg.Integration.URL == "" {
 		return &sources.Log{Path: cfg.Integration.EventsLog}, nil
@@ -239,7 +230,6 @@ func newIntegration(cfg config.Config) (core.Integration, error) {
 	return sources.NewWebhook(cfg.Integration.URL, tok), nil
 }
 
-// newBackend returns the configured tablet backend.
 func newBackend(cfg config.Config) (core.Backend, error) {
 	switch cfg.Backend.Kind {
 	case "local":
@@ -255,7 +245,6 @@ func newBackend(cfg config.Config) (core.Backend, error) {
 	}
 }
 
-// noVision stands in when a command does not need Claude.
 type noVision struct{}
 
 var errNoVision = errors.New("paperloop: this command does not use Claude")

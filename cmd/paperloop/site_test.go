@@ -103,9 +103,8 @@ func TestSiteSettingsRoundTrip(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "<title>paper-loop</title>") {
 		t.Fatalf("index: %d", rec.Code)
 	}
-	// A rebinding page arrives under its own host name: refused, reads
-	// included, unless the name is in server.allowed_hosts. The hook and
-	// health endpoints answer to any name.
+	// A rebinding page arrives under its own host name: refused unless allowed.
+	// The hook and health endpoints answer to any name.
 	evil := map[string]string{"Host": "evil.example:8793"}
 	for _, p := range []string{"/", "/api/settings", "/api/events", "/api/logs", "/api/status"} {
 		if code, _ := siteReq(t, h, "GET", p, "", evil); code != 403 {

@@ -38,7 +38,6 @@ func TestCannedSketchFollowsContract(t *testing.T) {
 			t.Errorf("canned script lacks %q", want)
 		}
 	}
-	// Syntax-check it with Python if available (no build123d needed).
 	py, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 not on PATH")

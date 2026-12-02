@@ -1,5 +1,4 @@
-// Package state implements core.State as a JSON file, plus helpers that
-// build the keys flows use to stay idempotent.
+// Package state is the JSON file that keeps passes idempotent.
 package state
 
 import (
@@ -19,24 +18,16 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/core"
 )
 
-// File is a core.State persisted to a JSON file. Every Mark rewrites the file
-// atomically (temp file in the same directory, fsync, rename), so a crash
-// leaves either the old or the new state, never a torn one.
-//
-// Several processes may share one file (the long-running `paperloop watch`
-// and an ad-hoc `paperloop sync`): every
-// write takes an exclusive flock on "<path>.lock", re-reads the file and
-// applies just its own change before writing, so no process erases keys
-// another one added. Seen re-reads the file when it changed on disk. For
-// whole passes, LockPass serialises processes on "<path>.pass.lock".
+// File is written atomically (temp, fsync, rename). Processes may share it: each write
+// takes a flock on <path>.lock, re-reads and applies only its own change, so none
+// erases another's keys. LockPass serialises whole passes on <path>.pass.lock.
 type File struct {
 	path string
 	now  func() time.Time
 
 	mu   sync.Mutex
 	keys map[string]time.Time
-	// stamp of the file content currently in keys (size + mtime), so Seen
-	// only re-reads after another process wrote.
+	// size+mtime of the content in keys, so Seen re-reads only after another write.
 	stamp fileStamp
 }
 
@@ -53,8 +44,7 @@ type fileFormat struct {
 	Keys    map[string]time.Time `json:"keys"`
 }
 
-// Open loads path, or starts empty if it does not exist. A corrupt file is an
-// error rather than silently forgotten state (which would re-post everything).
+// A corrupt file is an error: silently forgetting state would re-post everything.
 func Open(path string) (*File, error) {
 	f := &File{path: path, now: time.Now, keys: map[string]time.Time{}}
 	keys, st, err := readKeys(path)
@@ -65,7 +55,6 @@ func Open(path string) (*File, error) {
 	return f, nil
 }
 
-// readKeys loads the keys in path (empty when missing or blank).
 func readKeys(path string) (map[string]time.Time, fileStamp, error) {
 	keys := map[string]time.Time{}
 	fh, err := os.Open(path)
@@ -109,8 +98,7 @@ func statStamp(path string) fileStamp {
 	return fileStamp{size: info.Size(), mtime: info.ModTime(), ok: true}
 }
 
-// refresh re-reads the file if another process changed it. Errors keep the
-// in-memory view (the next write reports them). Caller holds f.mu.
+// Errors keep the in-memory view; the next write reports them. Caller holds f.mu.
 func (f *File) refresh() {
 	st := statStamp(f.path)
 	if st.ok && f.stamp.ok && st == f.stamp {
@@ -121,10 +109,8 @@ func (f *File) refresh() {
 	}
 }
 
-// Path is the backing file.
 func (f *File) Path() string { return f.path }
 
-// Seen implements core.State.
 func (f *File) Seen(key string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -133,8 +119,6 @@ func (f *File) Seen(key string) bool {
 	return ok
 }
 
-// update runs change on the current on-disk keys under the inter-process
-// lock and writes the result if change reports a modification.
 func (f *File) update(change func(keys map[string]time.Time) bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -162,7 +146,6 @@ func (f *File) update(change func(keys map[string]time.Time) bool) error {
 	return nil
 }
 
-// Mark implements core.State. Marking an already-seen key is a no-op.
 func (f *File) Mark(key string) error {
 	return f.update(func(keys map[string]time.Time) bool {
 		if _, ok := keys[key]; ok {
@@ -173,7 +156,6 @@ func (f *File) Mark(key string) error {
 	})
 }
 
-// Forget removes a key (e.g. to force reprocessing). Unknown keys are a no-op.
 func (f *File) Forget(key string) error {
 	return f.update(func(keys map[string]time.Time) bool {
 		if _, ok := keys[key]; !ok {
@@ -184,7 +166,6 @@ func (f *File) Forget(key string) error {
 	})
 }
 
-// Prune drops keys marked before cutoff and returns how many were removed.
 func (f *File) Prune(cutoff time.Time) (int, error) {
 	n := 0
 	err := f.update(func(keys map[string]time.Time) bool {
@@ -202,7 +183,6 @@ func (f *File) Prune(cutoff time.Time) (int, error) {
 	return n, nil
 }
 
-// Keys returns all keys, sorted.
 func (f *File) Keys() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -215,10 +195,8 @@ func (f *File) Keys() []string {
 	return out
 }
 
-// LockPass takes the inter-process pass lock ("<path>.pass.lock"), waiting
-// until it is free or ctx ends, and returns its release func. Flows hold it
-// for a whole pass so two paperloop processes never process the same
-// document (or run rmapi) at the same time.
+// LockPass is held for a whole pass so two processes never handle the same doc
+// (or run rmapi) at once.
 func (f *File) LockPass(ctx context.Context) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil {
 		return nil, err
@@ -230,8 +208,6 @@ func (f *File) LockPass(ctx context.Context) (func(), error) {
 	return unlock, nil
 }
 
-// flockPath takes an exclusive flock on path (created if missing), polling
-// until it is free or ctx ends.
 func flockPath(ctx context.Context, path string) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -270,8 +246,6 @@ func (f *File) save(keys map[string]time.Time) error {
 	return WriteFileAtomic(f.path, append(b, '\n'), 0o600)
 }
 
-// WriteFileAtomic writes data to path via a temp file in the same directory
-// and a rename, creating the directory if needed.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -312,7 +286,6 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	return nil
 }
 
-// Memory is an in-memory core.State for tests and --dry-run.
 type Memory struct {
 	mu   sync.Mutex
 	keys map[string]bool
@@ -320,17 +293,14 @@ type Memory struct {
 
 var _ core.State = (*Memory)(nil)
 
-// NewMemory returns an empty in-memory state.
 func NewMemory() *Memory { return &Memory{keys: map[string]bool{}} }
 
-// Seen implements core.State.
 func (m *Memory) Seen(key string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.keys[key]
 }
 
-// Mark implements core.State.
 func (m *Memory) Mark(key string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -338,21 +308,14 @@ func (m *Memory) Mark(key string) error {
 	return nil
 }
 
-// DocKey identifies one version of a document: "<scope>:doc:<id>@<modified>".
-// scope is the flow name ("sketch", "sketch-markup") so flows sharing a
-// doc do not shadow each other. Modified is rendered in UTC with nanoseconds
-// so any change on the tablet yields a new key.
+// DocKey is "<scope>:doc:<id>@<modified>", modified in UTC with nanoseconds.
 func DocKey(scope string, d core.Doc) string {
 	return scope + ":doc:" + d.ID + "@" + d.Modified.UTC().Format(time.RFC3339Nano)
 }
 
-// PageKey identifies one page's content: "<scope>:page:<docID>:<hash>". Use
-// core.Page.Hash (hash of the source .rm) so unchanged pages are skipped even
-// when the document as a whole was modified.
+// PageKey uses the page's content hash, so unchanged pages are skipped when the doc changes.
 func PageKey(scope, docID, hash string) string {
 	return scope + ":page:" + docID + ":" + hash
 }
 
-// Key joins arbitrary parts with ":" for flow-specific keys
-// (e.g. Key("sketch", "final", docID)).
 func Key(parts ...string) string { return strings.Join(parts, ":") }

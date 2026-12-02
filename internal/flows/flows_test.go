@@ -28,8 +28,7 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/vision"
 )
 
-// fakeRenderer emits one page per .rm file (sorted by name) with the real
-// renderer's hashing, without Python.
+// fakeRenderer: one page per .rm file with the real hashing, no Python.
 type fakeRenderer struct{}
 
 func (fakeRenderer) Render(_ context.Context, downloaded string, doc core.Doc, outDir string) ([]core.Page, error) {
@@ -66,7 +65,7 @@ func tinyPNG() []byte {
 	return b.Bytes()
 }
 
-// fakeCAD returns results from fn, writing real files so attachments work.
+// fakeCAD writes real files so attachments work.
 type fakeCAD struct {
 	calls   int
 	scripts []string
@@ -90,7 +89,6 @@ func (c *fakeCAD) Run(_ context.Context, script, part string) (*cad.Result, erro
 	os.WriteFile(res.STL, []byte("solid part\nendsolid part\n"), 0o644)
 	res.PNG = filepath.Join(dir, part+".png")
 	os.WriteFile(res.PNG, tinyPNG(), 0o644)
-	// Extra views, as cad.Runner makes them from the STEP.
 	for _, l := range []string{"Front", "Top", "Right", "Iso (opposite corner)"} {
 		v := cad.View{Label: l, Path: filepath.Join(dir, strings.ToLower(l[:3])+".svg")}
 		os.WriteFile(v.Path, []byte(`<svg xmlns="http://www.w3.org/2000/svg"><line x1="0" y1="0" x2="10" y2="5" stroke="black"/></svg>`), 0o644)
@@ -146,7 +144,6 @@ func newRig(t *testing.T) *rig {
 	return r
 }
 
-// rebuild recreates the flows with modified deps.
 func (r *rig) rebuild(mod func(d *Deps)) {
 	r.t.Helper()
 	d := r.deps
@@ -169,7 +166,7 @@ func (r *rig) notebook(folder, name, id string, pages []fakes.NotebookPage, pdfB
 	return dir
 }
 
-// touch bumps every file's mtime so the local backend reports a new version.
+// touch bumps mtimes so the local backend reports a new version.
 func touch(t *testing.T, dir string, d time.Duration) {
 	t.Helper()
 	ts := time.Now().Add(d)
@@ -277,7 +274,6 @@ func TestSketchRetryOnceAndRevisions(t *testing.T) {
 		t.Fatalf("second pass = %+v", s)
 	}
 
-	// Editing the sketch makes rev B.
 	fakes.SetPage(dir, "s1", "a", fakes.RM("checkbox"))
 	touch(t, dir, time.Minute)
 	must(t)(r.f.Sketch(context.Background()))
@@ -337,7 +333,6 @@ func TestSketchMarkupOnNewestRevMakesNextRev(t *testing.T) {
 		t.Fatalf("vision calls after untouched rev A = %d, want 1", n)
 	}
 
-	// The designer writes on rev A: the tablet now has it as an annotated PDF.
 	if err := os.Remove(revA); err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +346,6 @@ func TestSketchMarkupOnNewestRevMakesNextRev(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(r.folder("Sketches"), "Bracket rev B.pdf")); err != nil {
 		t.Fatalf("rev B not uploaded: %v", err)
 	}
-	// The markup read got rev A's printed sheet (all its pages) via the record.
 	recA, err := loadRevRecord([]string{filepath.Join(r.deps.WorkDir, "sketch", "out")}, "Bracket rev A", "A")
 	if err != nil {
 		t.Fatal(err)
@@ -366,8 +360,7 @@ func TestSketchMarkupOnNewestRevMakesNextRev(t *testing.T) {
 		t.Fatalf("rev B post = %+v", got)
 	}
 
-	// Same ink again: nothing new. rev A is no longer the newest, so more
-	// ink on it is ignored; ink on rev B would make rev C.
+	// rev A is no longer the newest, so more ink on it is ignored.
 	n := len(r.stub.Calls())
 	fakes.SetPage(dir, "r1", "p0", fakes.RM("line"))
 	touch(t, dir, 2*time.Minute)
@@ -409,7 +402,6 @@ func TestSketchFinalFilesThePart(t *testing.T) {
 	r.notebook("Sketches", "Bracket", "s1", []fakes.NotebookPage{{ID: "a", RM: fakes.RM("line")}}, nil)
 	must(t)(r.f.Sketch(context.Background())) // rev A
 
-	// Markup on rev A makes rev B.
 	sk := r.folder("Sketches")
 	revA := filepath.Join(sk, "Bracket rev A.pdf")
 	sheet, _ := os.ReadFile(revA)
@@ -421,7 +413,6 @@ func TestSketchFinalFilesThePart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// FINAL ticked on rev B: no CAD run, no rev C; everything is filed.
 	cadCalls := r.cad.calls
 	fin := vision.CannedSketch()
 	fin.Final = true
@@ -484,7 +475,6 @@ func TestSketchFinalFilesThePart(t *testing.T) {
 		t.Fatalf("finish attachments = %v", exts)
 	}
 
-	// Nothing left to do on the next pass.
 	n := len(r.stub.Calls())
 	must(t)(r.f.Sketch(context.Background()))
 	if len(r.stub.Calls()) != n {
@@ -492,8 +482,7 @@ func TestSketchFinalFilesThePart(t *testing.T) {
 	}
 }
 
-// Two parts whose scripts Claude gives the same part_name keep separate
-// files: they are named after the drawing, not the part_name.
+// Same part_name from Claude must not make two parts share files.
 func TestSamePartNameDoesNotShareFiles(t *testing.T) {
 	r := newRig(t)
 	r.notebook("Sketches", "Left bracket", "l1", []fakes.NotebookPage{{ID: "a", RM: fakes.RM("line")}}, nil)
@@ -520,8 +509,6 @@ func TestSamePartNameDoesNotShareFiles(t *testing.T) {
 	}
 }
 
-// A dry run writes to its own folder and, on a FINAL tick, files copies
-// there: the real revs stay where they are for the real run.
 func TestDryRunFinalLeavesRealFilesAlone(t *testing.T) {
 	r := newRig(t)
 	finished := filepath.Join(r.root, "finished")
@@ -568,8 +555,7 @@ func TestDryRunFinalLeavesRealFilesAlone(t *testing.T) {
 	}
 }
 
-// Revs made before files were named after the drawing ("<part>_rev_X.*")
-// are still filed when the part is finished.
+// Legacy "<part>_rev_X.*" files are still filed.
 func TestFileRevisionsLegacyNames(t *testing.T) {
 	r := newRig(t)
 	out, fin := t.TempDir(), t.TempDir()
@@ -647,7 +633,6 @@ func TestDryRunWrappers(t *testing.T) {
 	if entries, _ := os.ReadDir(filepath.Join(r.root, "work", "cache")); len(entries) != 0 {
 		t.Fatalf("dry run left cached results: %v", entries)
 	}
-	// A second dry run reads the sketch again: nothing was recorded.
 	out.Reset()
 	must(t)(f.Sketch(context.Background()))
 	_ = ov

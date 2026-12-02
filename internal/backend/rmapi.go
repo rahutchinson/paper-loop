@@ -18,35 +18,25 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/core"
 )
 
-// rmapi document types (model.Document.Type in ddvk/rmapi).
 const (
 	TypeCollection = "CollectionType"
 	TypeDocument   = "DocumentType"
 	TypeTemplate   = "TemplateType"
 )
 
-// RMAPIConfig configures the rmapi backend.
 type RMAPIConfig struct {
-	// Bin is the rmapi binary (default "rmapi", looked up on PATH).
 	Bin string
-	// Host, when set, is exported as RMAPI_HOST so rmapi talks to a
-	// self-hosted rmfakecloud instead of the reMarkable cloud (sync B).
+	// Host is exported as RMAPI_HOST (rmfakecloud).
 	Host string
-	// ConfigPath, when set, is exported as RMAPI_CONFIG (rmapi's auth token
-	// file; default ~/.rmapi). Use separate files for cloud and rmfakecloud.
+	// ConfigPath is exported as RMAPI_CONFIG, rmapi's token file.
 	ConfigPath string
-	// Env is extra KEY=VALUE pairs passed to rmapi (e.g. RMAPI_TRACE=1).
-	Env []string
-	// Timeout bounds each rmapi invocation (default 3m).
+	Env        []string
+	// Default 3m per invocation.
 	Timeout time.Duration
-	// Runner executes rmapi; nil means ExecRunner.
-	Runner Runner
+	Runner  Runner
 }
 
-// RMAPI is a core.Backend that shells out to the ddvk/rmapi CLI.
-//
-// Invocations are serialised: rmapi keeps a local tree cache and each run
-// syncs it, so concurrent runs only race each other.
+// RMAPI shells out to ddvk/rmapi. Runs are serialised: concurrent runs race on rmapi's tree cache.
 type RMAPI struct {
 	cfg RMAPIConfig
 	mu  sync.Mutex
@@ -54,7 +44,6 @@ type RMAPI struct {
 
 var _ core.Backend = (*RMAPI)(nil)
 
-// NewRMAPI returns an rmapi backend with defaults filled in.
 func NewRMAPI(cfg RMAPIConfig) *RMAPI {
 	if cfg.Bin == "" {
 		cfg.Bin = "rmapi"
@@ -68,7 +57,6 @@ func NewRMAPI(cfg RMAPIConfig) *RMAPI {
 	return &RMAPI{cfg: cfg}
 }
 
-// Name implements core.Backend.
 func (r *RMAPI) Name() string {
 	if r.cfg.Host != "" {
 		return "rmapi(" + r.cfg.Host + ")"
@@ -87,8 +75,7 @@ func (r *RMAPI) env() []string {
 	return env
 }
 
-// run invokes rmapi non-interactively. "-ni" stops rmapi from prompting for
-// a one-time code when it is not authenticated; it fails instead.
+// -ni makes an unauthenticated rmapi fail instead of prompting for a code.
 func (r *RMAPI) run(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -102,9 +89,7 @@ func (r *RMAPI) run(ctx context.Context, dir string, args ...string) ([]byte, er
 	return stdout, nil
 }
 
-// Entry is one node as rmapi's "ls --json" (lower-case keys) or "stat"
-// (Go field names) prints it; encoding/json matches keys case-insensitively
-// so one struct decodes both.
+// Entry decodes both "ls --json" (lower-case keys) and "stat" (Go field names): encoding/json matches case-insensitively.
 type Entry struct {
 	ID             string   `json:"id"`
 	Name           string   `json:"name"`
@@ -117,7 +102,6 @@ type Entry struct {
 	Tags           []string `json:"tags"`
 }
 
-// Modified parses ModifiedClient (RFC 3339, usually with nanoseconds).
 func (e Entry) Modified() time.Time {
 	t, err := time.Parse(time.RFC3339Nano, e.ModifiedClient)
 	if err != nil {
@@ -126,17 +110,13 @@ func (e Entry) Modified() time.Time {
 	return t
 }
 
-// cleanFolder normalises a tablet folder to "/a/b" form ("/" for root).
 func cleanFolder(folder string) string {
 	f := path.Clean("/" + strings.TrimSpace(folder))
 	return f
 }
 
-// dirArg returns folder with a trailing slash. rmapi's NodesByPath treats
-// the last path element as a case-insensitive glob (so "/Sketches" would also
-// match a document called "sketches", and "[x]" would be a pattern); with a
-// trailing slash every element is resolved by exact name and the directory's
-// children are listed.
+// A trailing slash makes rmapi resolve every element by exact name; without it the
+// last element is a case-insensitive glob ("/Sketches" would match a doc "sketches").
 func dirArg(folder string) string {
 	f := cleanFolder(folder)
 	if f == "/" {
@@ -145,15 +125,12 @@ func dirArg(folder string) string {
 	return f + "/"
 }
 
-// isNotFound reports whether rmapi said a path does not exist.
 func isNotFound(err error) bool {
 	return cmdErrContains(err, "doesnt exist", "doesn't exist", "does not exist", "no matches for")
 }
 
-// List implements core.Backend. A folder that does not exist yields no docs
-// and no error, so flows can poll folders the user has not created yet.
-// Doc.Kind is left empty: rmapi's listing does not say whether a document is
-// a notebook or a PDF; use DetectKind on the downloaded archive.
+// A missing folder yields no docs and no error. Doc.Kind is left empty: the listing
+// does not say; use DetectKind on the download.
 func (r *RMAPI) List(ctx context.Context, folder string) ([]core.Doc, error) {
 	folder = cleanFolder(folder)
 	out, err := r.run(ctx, "", "-json", "ls", dirArg(folder))
@@ -185,8 +162,7 @@ func (r *RMAPI) List(ctx context.Context, folder string) ([]core.Doc, error) {
 	return docs, nil
 }
 
-// listLegacy supports rmapi builds without the global -json flag by parsing
-// "ls -l". IDs are then paths, and Download fetches by path.
+// listLegacy parses "ls -l" for rmapi builds without -json; IDs are then paths.
 func (r *RMAPI) listLegacy(ctx context.Context, folder string) ([]core.Doc, error) {
 	out, err := r.run(ctx, "", "ls", "-l", dirArg(folder))
 	if err != nil {
@@ -211,8 +187,7 @@ func (r *RMAPI) listLegacy(ctx context.Context, folder string) ([]core.Doc, erro
 	return docs, nil
 }
 
-// ParseLsJSON extracts the JSON array rmapi prints for "-json ls". Any
-// non-JSON noise before the array (warnings, progress) is skipped.
+// ParseLsJSON skips any non-JSON noise before the array.
 func ParseLsJSON(out []byte) ([]Entry, error) {
 	raw, err := extractJSON(out, '[')
 	if err != nil {
@@ -225,7 +200,6 @@ func ParseLsJSON(out []byte) ([]Entry, error) {
 	return entries, nil
 }
 
-// ParseStat decodes "rmapi stat" output (a pretty-printed model.Document).
 func ParseStat(out []byte) (Entry, error) {
 	raw, err := extractJSON(out, '{')
 	if err != nil {
@@ -238,8 +212,6 @@ func ParseStat(out []byte) (Entry, error) {
 	return e, nil
 }
 
-// extractJSON returns the first JSON value starting with open at the start
-// of a line.
 func extractJSON(out []byte, open byte) ([]byte, error) {
 	for i := 0; i < len(out); i++ {
 		if out[i] != open || (i > 0 && out[i-1] != '\n') {
@@ -257,7 +229,6 @@ func extractJSON(out []byte, open byte) ([]byte, error) {
 	return nil, fmt.Errorf("no JSON %q in rmapi output: %.200q", open, out)
 }
 
-// LongEntry is one line of "rmapi ls -l".
 type LongEntry struct {
 	Name     string
 	Dir      bool
@@ -267,7 +238,6 @@ type LongEntry struct {
 // rmapi prints t.Local().Format("Jan _2 2006  15:04") + "  " + name [+ "/"].
 var lsLongRe = regexp.MustCompile(`^([A-Z][a-z]{2} [ \d]\d \d{4}  \d{2}:\d{2})  (.+)$`)
 
-// ParseLsLong parses "rmapi ls -l" output; times are in loc.
 func ParseLsLong(out []byte, loc *time.Location) []LongEntry {
 	var res []LongEntry
 	sc := bufio.NewScanner(bytes.NewReader(out))
@@ -289,11 +259,8 @@ func ParseLsLong(out []byte, loc *time.Location) []LongEntry {
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
-// Download implements core.Backend. rmapi "get" writes "<name>.rmdoc" (a zip
-// of the document's blobs: <id>.content, <id>.metadata, <id>/<page>.rm and,
-// for PDFs/EPUBs, <id>.pdf / <id>.epub) into its working directory; older
-// builds wrote "<name>.zip". The doc is fetched by id when it has one (exact
-// even with duplicate names), falling back to its path.
+// Download fetches by id when known (exact even with duplicate names), else by path.
+// rmapi writes "<name>.rmdoc" (older builds: ".zip") into its working dir.
 func (r *RMAPI) Download(ctx context.Context, doc core.Doc, destDir string) (string, error) {
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return "", err
@@ -345,11 +312,8 @@ func findArchive(dir string) (string, error) {
 	}
 }
 
-// Upload implements core.Backend with "put --force <file> <folder>": the
-// visible name is the local file's base name without extension, and an
-// existing document of that name is deleted and re-created (its annotations
-// are lost). The folder is created if missing. Sketch drawings always get a
-// new "rev X" name, so only re-sending the template replaces anything.
+// Upload uses "put --force": an existing doc of the same name is replaced and its
+// annotations lost. Only re-sending the template does that; revs get new names.
 func (r *RMAPI) Upload(ctx context.Context, localPath, folder string) error {
 	switch strings.ToLower(filepath.Ext(localPath)) {
 	case ".pdf", ".epub", ".rmdoc":
@@ -378,8 +342,7 @@ func (r *RMAPI) Upload(ctx context.Context, localPath, folder string) error {
 	return err
 }
 
-// MkdirAll creates folder and any missing parents. rmapi's mkdir creates one
-// level and prints "entry already exists" (exit 0) when it is there.
+// rmapi mkdir creates one level and exits 0 with "entry already exists".
 func (r *RMAPI) MkdirAll(ctx context.Context, folder string) error {
 	folder = cleanFolder(folder)
 	if folder == "/" {
@@ -395,7 +358,6 @@ func (r *RMAPI) MkdirAll(ctx context.Context, folder string) error {
 	return nil
 }
 
-// Stat returns rmapi's metadata for the entry at p.
 func (r *RMAPI) Stat(ctx context.Context, p string) (Entry, error) {
 	out, err := r.run(ctx, "", "stat", cleanFolder(p))
 	if err != nil {
@@ -404,8 +366,6 @@ func (r *RMAPI) Stat(ctx context.Context, p string) (Entry, error) {
 	return ParseStat(out)
 }
 
-// Version returns "rmapi version" output (an offline command; useful as a
-// health check that the binary exists).
 func (r *RMAPI) Version(ctx context.Context) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -418,9 +378,7 @@ func (r *RMAPI) Version(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// Move moves doc into folder (created if missing), keeping its name. It is
-// `rmapi mv <folder>/<name> <dest>`; rmapi moves an entry into dest when
-// dest is an existing directory.
+// rmapi mv moves an entry into dest when dest is an existing directory.
 func (r *RMAPI) Move(ctx context.Context, doc core.Doc, folder string) error {
 	folder = cleanFolder(folder)
 	if err := r.MkdirAll(ctx, folder); err != nil {

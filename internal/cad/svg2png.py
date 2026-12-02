@@ -1,7 +1,4 @@
-"""Convert an SVG to a PNG on a white background.
-
-usage: uv run --with cairosvg==2.8.2 python -I svg2png.py IN.svg OUT.png [WIDTH]
-"""
+"""svg2png.py IN.svg OUT.png [WIDTH]: PNG on a white background."""
 import sys
 
 

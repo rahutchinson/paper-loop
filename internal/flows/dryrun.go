@@ -12,8 +12,6 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/core"
 )
 
-// DryIntegration stands in for the Integration under --dry-run: events
-// are printed to Out instead of sent.
 type DryIntegration struct {
 	Out io.Writer
 	mu  sync.Mutex
@@ -32,8 +30,7 @@ func (h *DryIntegration) Send(_ context.Context, ev core.Event) (string, error) 
 	return fmt.Sprintf("dry-run://event/%d", h.n), nil
 }
 
-// DryBackend wraps a Backend for --dry-run: List/Download go to Real,
-// Upload copies the file into Dir and prints where it would have gone.
+// DryBackend reads from Real; uploads are copied into Dir.
 type DryBackend struct {
 	Real core.Backend
 	Dir  string
@@ -63,14 +60,12 @@ func (b *DryBackend) Upload(_ context.Context, local, folder string) error {
 	return nil
 }
 
-// Move prints the move a real run would make; nothing on the tablet changes.
 func (b *DryBackend) Move(_ context.Context, doc core.Doc, folder string) error {
 	fmt.Fprintf(b.Out, "[dry-run] move %q to %s (not moved)\n", doc.Name, folder)
 	return nil
 }
 
-// OverlayState reads Base but writes only to memory, so a dry run sees what
-// was processed before without recording anything.
+// OverlayState reads Base but writes only to memory.
 type OverlayState struct {
 	Base core.State
 	mu   sync.Mutex

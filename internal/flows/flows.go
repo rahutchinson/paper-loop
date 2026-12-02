@@ -1,13 +1,4 @@
-// Package flows wires the slices together into the sketch loop:
-//
-//   - a dimensioned sketch in /Sketches becomes a build123d model (STEP,
-//     STL) and a drawing sheet, "<name> rev A", uploaded next to it;
-//   - ink on the newest rev sheet makes the next rev;
-//   - ticking FINAL on a rev files the part as finished.
-//
-// The flow is idempotent through core.State: a document version that was
-// processed is skipped. Failures are logged and posted to the integration
-// as an "alert" event at most once per document version.
+// Package flows is the sketch loop: sketch -> rev A, ink on newest rev -> next rev, FINAL -> filed.
 package flows
 
 import (
@@ -35,29 +26,23 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/vision"
 )
 
-// CADRunner runs a build123d script (cad.Runner in production).
 type CADRunner interface {
 	Run(ctx context.Context, script, partName string) (*cad.Result, error)
 }
 
-// SketchReviser is the optional retry hook of a Vision (vision.Claude and
-// vision.Stub implement it): it gets the failed result plus run feedback.
+// SketchReviser is an optional Vision hook: fix a script from its run feedback.
 type SketchReviser interface {
 	ReviseSketch(ctx context.Context, pages []core.Page, prev core.SketchResult, feedback string) (core.SketchResult, error)
 }
 
-// Deps is everything the flows need. Backend, Renderer, Vision,
-// Integration and State are required; the rest have defaults.
+// Deps: Backend, Renderer, Vision, Integration and State are required.
 type Deps struct {
-	// DryRun keeps the run from leaving anything a later real run would
-	// act on: no cached results, rev files under WorkDir/dry-run/ instead
-	// of WorkDir/sketch/out/, and a FINAL tick files copies under
-	// WorkDir/dry-run/finished/ instead of moving the real files.
+	// DryRun leaves nothing a real run would act on: no cache, output under WorkDir/dry-run/.
 	DryRun   bool
 	Backend  core.Backend
 	Renderer core.Renderer
 	Vision   core.Vision
-	// Integration receives every event (results, alerts).
+
 	Integration core.Integration
 	State       core.State
 	CAD         CADRunner
@@ -70,49 +55,31 @@ type Deps struct {
 
 	FinishedDir string // finished CAD parts (<dir>/<model>/); "" keeps files in the work dir
 
-	// MaxAttempts bounds how many passes retry a document whose processing
-	// failed (for a reason that is not a dependency outage) before it is
-	// given up on until it changes again. Default 3. Outages (connection
-	// errors, timeouts, 5xx/429 from the integration or Claude) never
-	// use up attempts; they are retried with backoff until they work.
+	// MaxAttempts per doc version before giving up (default 3); outages don't count.
 	MaxAttempts int
-	// RetryBackoff is the wait before a failed document is tried again; it
-	// doubles per consecutive failure up to 30 minutes. Default 1 minute;
-	// negative disables backoff (tests).
+	// RetryBackoff doubles per failure up to maxBackoff. Default 1m; negative disables.
 	RetryBackoff time.Duration
 
-	// PassLock, when set, is held for every flow pass so several paperloop
-	// processes sharing one state file (watch + CLI commands) never run
-	// passes, or rmapi, at the same time.
-	// *state.File implements it.
+	// PassLock serialises passes across processes sharing a state file (watch + CLI).
 	PassLock PassLocker
 
-	// Catalog, when set, tracks every tablet doc and decides what is
-	// downloaded: only docs whose listing changed since their last download,
-	// that are not ignored and not waiting out a retry (kept across
-	// restarts). nil falls back to the state file alone.
+	// Catalog decides what is downloaded; nil falls back to the state file alone.
 	Catalog *catalog.DB
-	// MaxDownloads caps document downloads per flow pass so a bug can never
-	// flood the cloud; the rest wait for the next pass. Default 10;
-	// negative disables.
+	// MaxDownloads per pass, so a bug can't flood the cloud. Default 10; negative disables.
 	MaxDownloads int
 }
 
-// PassLocker is an inter-process lock held for one flow pass.
 type PassLocker interface {
 	LockPass(ctx context.Context) (unlock func(), err error)
 }
 
-// maxBackoff caps RetryBackoff doubling.
 const maxBackoff = 30 * time.Minute
 
-// Flows runs the flows. Methods are safe for concurrent use; passes are
-// serialised (one document at a time, one state file).
+// Flows is safe for concurrent use; passes are serialised.
 type Flows struct {
 	d  Deps
 	mu sync.Mutex
 
-	// In-memory retry backoff per document version (DocKey).
 	retryAt map[string]time.Time
 	fails   map[string]int
 
@@ -120,7 +87,6 @@ type Flows struct {
 	capAlerted    bool
 }
 
-// New checks deps and fills defaults.
 func New(d Deps) (*Flows, error) {
 	var missing []string
 	if d.Backend == nil {
@@ -168,8 +134,6 @@ func New(d Deps) (*Flows, error) {
 	return &Flows{d: d, retryAt: map[string]time.Time{}, fails: map[string]int{}}, nil
 }
 
-// begin starts a pass: the in-process mutex, then the inter-process pass
-// lock, then any alerts that could not be posted earlier.
 func (f *Flows) begin(ctx context.Context) (func(), error) {
 	f.mu.Lock()
 	release := f.mu.Unlock
@@ -187,14 +151,12 @@ func (f *Flows) begin(ctx context.Context) (func(), error) {
 	return release, nil
 }
 
-// Deps returns the effective dependencies.
 func (f *Flows) Deps() Deps { return f.d }
 
 func (f *Flows) now() time.Time { return f.d.Clock().In(f.d.Location) }
 
 func (f *Flows) logf(format string, args ...any) { f.d.Logf(format, args...) }
 
-// Summary reports what one flow pass did.
 type Summary struct {
 	Flow      string
 	Docs      []string // documents processed (changed) this pass
@@ -209,7 +171,6 @@ func (s *Summary) act(format string, args ...any) {
 	s.Actions = append(s.Actions, fmt.Sprintf(format, args...))
 }
 
-// Err joins the per-document errors.
 func (s Summary) Err() error { return errors.Join(s.Errors...) }
 
 func (s Summary) String() string {
@@ -228,9 +189,7 @@ func (s Summary) String() string {
 	return b.String()
 }
 
-// finalError marks a failure that retrying the same document version will
-// not fix (Claude refused, the CAD retry failed too, ...). The document is
-// marked processed after alerting so it is not retried every pass.
+// finalError: retrying the same doc version won't help, so it is marked processed after alerting.
 type finalError struct{ err error }
 
 func (e finalError) Error() string { return e.err.Error() }
@@ -248,10 +207,7 @@ func isFinal(err error) bool {
 	return errors.As(err, &fe) || errors.Is(err, vision.ErrRefusal) || errors.Is(err, vision.ErrTruncated)
 }
 
-// isTransient reports whether err means a dependency is down or overloaded
-// (connection error, timeout, 5xx/429 from the integration or Claude,
-// context cancellation) rather than something wrong with the document.
-// A joined error is transient only if every part is.
+// isTransient: a dependency is down, not the doc's fault. A joined error needs every part transient.
 func isTransient(err error) bool {
 	if err == nil || isFinal(err) {
 		return false
@@ -283,8 +239,6 @@ func isTransient(err error) bool {
 	return false
 }
 
-// deferred reports whether the document version bk is waiting out a
-// retry backoff.
 func (f *Flows) deferred(bk string) bool {
 	t, ok := f.retryAt[bk]
 	return ok && f.now().Before(t)
@@ -312,10 +266,7 @@ func (f *Flows) succeeded(bk string) {
 	delete(f.fails, bk)
 }
 
-// docFailed handles a failed document: log, alert once per doc version, and
-// mark it processed (key dk) when the failure is final or attempts are used
-// up. bk is the backoff key (the listing's DocKey). A failure caused by
-// shutdown (ctx done) is only logged. Outages never use up attempts.
+// docFailed alerts once per doc version and marks dk processed when final or out of attempts.
 func (f *Flows) docFailed(ctx context.Context, scope string, doc core.Doc, dk, bk string, err error, sum *Summary) {
 	sum.Errors = append(sum.Errors, fmt.Errorf("%s %q: %w", scope, doc.Name, err))
 	f.logf("paperloop: %s %q failed: %v", scope, doc.Name, err)
@@ -362,8 +313,6 @@ func (f *Flows) docFailed(ctx context.Context, scope string, doc core.Doc, dk, b
 	f.alert(ctx, state.Key("alert", dk), title, err, next)
 }
 
-// present records a folder listing in the catalog (docs that went missing
-// are marked gone).
 func (f *Flows) present(ctx context.Context, folder string, docs []core.Doc) {
 	if f.d.Catalog == nil {
 		return
@@ -373,9 +322,7 @@ func (f *Flows) present(ctx context.Context, folder string, docs []core.Doc) {
 	}
 }
 
-// admit decides whether doc is downloaded and processed this pass. It
-// returns false, counting the skip in sum, when the doc is unchanged,
-// ignored, waiting out a retry, or over the pass's download cap.
+// admit reports whether doc is downloaded this pass (not unchanged, ignored, backing off or over the cap).
 func (f *Flows) admit(ctx context.Context, scope string, doc core.Doc, bk string, coarse bool, sum *Summary) bool {
 	force := false
 	if c := f.d.Catalog; c != nil {
@@ -420,7 +367,6 @@ func (f *Flows) admit(ctx context.Context, scope string, doc core.Doc, bk string
 	return true
 }
 
-// settle records the outcome of an admitted doc (see admit).
 func (f *Flows) settle(ctx context.Context, scope string, doc core.Doc, dk, bk string, err error, sum *Summary) {
 	switch {
 	case errors.Is(err, errUnchanged):
@@ -444,7 +390,7 @@ func (f *Flows) catDone(ctx context.Context, scope string, doc core.Doc, downloa
 	}
 }
 
-// pendingAlert is an alert the integration did not take; it is re-sent each pass.
+// pendingAlert is re-sent each pass until the integration takes it.
 type pendingAlert struct {
 	Key   string `json:"key"`
 	Title string `json:"title"`
@@ -472,9 +418,7 @@ func (f *Flows) savePending(ps []pendingAlert) {
 	}
 }
 
-// alert sends an alert event unless key was already alerted. If the
-// integration is down the alert is kept in WorkDir and re-sent at the start
-// of each pass.
+// alert sends once per key; if the integration is down it is queued in WorkDir.
 func (f *Flows) alert(ctx context.Context, key, title string, err error, next string) {
 	if f.d.State.Seen(key) {
 		return
@@ -494,7 +438,6 @@ func (f *Flows) alert(ctx context.Context, key, title string, err error, next st
 	f.mark(key)
 }
 
-// flushAlerts re-sends alerts the integration did not take earlier.
 func (f *Flows) flushAlerts(ctx context.Context) {
 	ps := f.loadPending()
 	if len(ps) == 0 {
@@ -514,12 +457,7 @@ func (f *Flows) flushAlerts(ctx context.Context) {
 	f.savePending(keep)
 }
 
-// cacheDir holds Claude results keyed by the exact pages they read, so a
-// retry after a routing/CAD failure does not ask (and pay) Claude again,
-// and gets the same items back.
-// outDir is where each rev's drawing, record and CAD files are written.
-// A dry run writes to its own folder, so nothing it makes is mistaken for
-// a real rev later.
+// A dry run writes to its own folder so it is never mistaken for a real rev.
 func (f *Flows) outDir() string {
 	if f.d.DryRun {
 		return filepath.Join(f.d.WorkDir, "dry-run", "sketch", "out")
@@ -529,8 +467,6 @@ func (f *Flows) outDir() string {
 
 func (f *Flows) realOutDir() string { return filepath.Join(f.d.WorkDir, "sketch", "out") }
 
-// readDirs is where earlier revs are looked up: a dry run sees its own
-// output first, then the real revs.
 func (f *Flows) readDirs() []string {
 	if f.d.DryRun {
 		return []string{f.outDir(), f.realOutDir()}
@@ -538,8 +474,6 @@ func (f *Flows) readDirs() []string {
 	return []string{f.realOutDir()}
 }
 
-// finishedDir is where finished parts are filed; a dry run files copies
-// under its own folder and leaves the real files where they are.
 func (f *Flows) finishedDir() string {
 	if f.d.DryRun && f.d.FinishedDir != "" {
 		return filepath.Join(f.d.WorkDir, "dry-run", "finished")
@@ -547,6 +481,7 @@ func (f *Flows) finishedDir() string {
 	return f.d.FinishedDir
 }
 
+// cacheDir holds Claude results keyed by the pages read, so a CAD retry doesn't pay Claude again.
 func (f *Flows) cacheDir() string { return filepath.Join(f.d.WorkDir, "cache") }
 
 func (f *Flows) cachePath(kind, docID string, pages []core.Page) string {
@@ -579,7 +514,6 @@ func (f *Flows) cachePut(path string, v any) {
 	}
 }
 
-// pruneCache drops cached results older than two weeks.
 func (f *Flows) pruneCache() {
 	ents, err := os.ReadDir(f.cacheDir())
 	if err != nil {
@@ -593,18 +527,12 @@ func (f *Flows) pruneCache() {
 	}
 }
 
-// coarseTime reports whether a doc's Modified cannot tell edits apart: the
-// backend said so (legacy rmapi "ls -l"), or it is unknown. Such docs are
-// always downloaded and keyed by their page content instead. A precise time
-// that happens to fall on a whole minute is NOT coarse: an uploaded PDF can
-// carry a modified time of exactly 12:00:00Z, and guessing from the value
-// would have it downloaded again on every pass until the cloud pushes back
-// (401s and stalled downloads).
+// coarseTime trusts only the backend's flag: guessing from whole-minute times re-downloaded
+// PDFs stamped 12:00:00Z every pass until the cloud returned 401s.
 func coarseTime(doc core.Doc) bool {
 	return doc.Coarse || doc.Modified.IsZero()
 }
 
-// contentKey is the document key used for coarse-time documents.
 func contentKey(scope string, doc core.Doc, pages []core.Page) string {
 	h := sha256.New()
 	for _, p := range pages {
@@ -613,18 +541,14 @@ func contentKey(scope string, doc core.Doc, pages []core.Page) string {
 	return scope + ":doc:" + doc.ID + "#content:" + hex.EncodeToString(h.Sum(nil))[:32]
 }
 
-// errUnchanged is returned by a document processor when a coarse-time doc
-// turned out to be unchanged after download.
 var errUnchanged = errors.New("unchanged")
 
-// mark records key, logging (not failing) on a state write error.
 func (f *Flows) mark(key string) {
 	if err := f.d.State.Mark(key); err != nil {
 		f.logf("paperloop: state: %v", err)
 	}
 }
 
-// scratch makes a fresh directory under WorkDir/<scope>.
 func (f *Flows) scratch(scope string) (string, error) {
 	base := filepath.Join(f.d.WorkDir, scope)
 	if err := os.MkdirAll(base, 0o755); err != nil {
@@ -641,7 +565,6 @@ func oneLine(s string, n int) string {
 	return s
 }
 
-// Sync runs one pass of the sketch flow.
 func (f *Flows) Sync(ctx context.Context) ([]Summary, error) {
 	s, err := f.Sketch(ctx)
 	if err != nil {
@@ -650,8 +573,7 @@ func (f *Flows) Sync(ctx context.Context) ([]Summary, error) {
 	return []Summary{s}, err
 }
 
-// fetchPages downloads and renders doc. A render PartialError is returned
-// separately alongside the pages that did render.
+// fetchPages returns a render PartialError separately, with the pages that did render.
 func (f *Flows) fetchPages(ctx context.Context, doc core.Doc, work string) ([]core.Page, error, error) {
 	dl, err := f.d.Backend.Download(ctx, doc, filepath.Join(work, "dl"))
 	if err != nil {

@@ -1,17 +1,4 @@
-"""Generate small reMarkable v6 .rm files with rmscene's writer, for tests.
-
-    uv run --no-project --quiet --with rmscene==0.8.0 \
-        python -I scripts/make_rm_fixture.py OUT.rm SHAPE [WIDTHxHEIGHT]
-
-SHAPE is one of:
-  checkbox  - a ticked box near the top left plus a horizontal rule
-  line      - one diagonal fineliner line
-  highlight - a translucent highlighter swipe and a red ballpoint line
-  scroll    - a line well below the screen bottom (tests canvas growth)
-  empty     - a layer with no strokes
-
-WIDTHxHEIGHT writes a SceneInfo paper_size (e.g. 1620x2160 for a Paper Pro).
-"""
+"""make_rm_fixture.py OUT.rm checkbox|line|highlight|scroll|empty [WxH]: test .rm files."""
 
 from __future__ import annotations
 
@@ -56,11 +43,9 @@ def line(points, tool=si.Pen.FINELINER_2, color=si.PenColor.BLACK, rgba=None) ->
 
 SHAPES = {
     "checkbox": lambda: [
-        # box: x is centred on 0, so the left margin is about -600
+        # x is centred on 0, so the left margin is about -600
         line(pts((-600, 200), (-520, 200), (-520, 280), (-600, 280), (-600, 200))),
-        # tick
         line(pts((-590, 240), (-565, 270), (-510, 180)), tool=si.Pen.BALLPOINT_2),
-        # rule
         line(pts((-480, 260), (400, 260))),
     ],
     "line": lambda: [line(pts((-400, 600), (400, 1200)))],

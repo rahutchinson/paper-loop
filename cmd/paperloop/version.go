@@ -5,9 +5,7 @@ import (
 	"strings"
 )
 
-// version is set at build time (-ldflags "-X main.version=1.2.3"); the
-// Docker image and release builds set it. Without it, the module version
-// (go install ...@vX) or the git commit (go build in a checkout) is used.
+// Set with -ldflags "-X main.version=..."; else the module version or git commit.
 var version = ""
 
 func versionString() string {

@@ -1,8 +1,4 @@
-"""Tests for render_rm.py and make_rm_fixture.py.
-
-    uv run --no-project --quiet --with rmscene==0.8.0 --with pillow==13.0.0 \
-        python -I -m unittest discover -s scripts -p 'test_render_rm.py'
-"""
+"""Tests for render_rm.py and make_rm_fixture.py."""
 
 from __future__ import annotations
 
@@ -67,13 +63,10 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(page["strokes"], 3)
         img = Image.open(self.p("c.png"))
         self.assertEqual(img.size, (1404, 1872))
-        # The box's left edge at screen x=-600 spans y 200..280.
         x, y = screen_px(-600, 240)
         self.assertGreater(dark_pixels(img, (x - 4, y - 4, x + 4, y + 4)), 0)
-        # The rule at y=260.
         x, y = screen_px(0, 260)
         self.assertGreater(dark_pixels(img, (x - 4, y - 4, x + 4, y + 4)), 0)
-        # Bottom half of the page stays blank.
         self.assertEqual(dark_pixels(img, (0, 1000, 1404, 1872)), 0)
 
     def test_empty_and_missing_pages_are_blank(self):
@@ -101,7 +94,6 @@ class RenderTest(unittest.TestCase):
         self.assertLess(b, 250)  # but not white either
 
     def test_background_is_composited_under_strokes(self):
-        # A grey "PDF page" in letter proportions.
         Image.new("RGB", (612, 792), (200, 200, 200)).save(self.p("bg.png"))
         make(self.p("c.rm"), "checkbox")
         render_rm.run({"pages": [{"rm": self.p("c.rm"), "out": self.p("o.png"),
@@ -110,13 +102,11 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(img.getpixel((700, 1000)), (200, 200, 200))
         x, y = screen_px(0, 260)
         self.assertGreater(dark_pixels(img, (x - 4, y - 4, x + 4, y + 4)), 0)
-        # letter fits width-limited: 792*1404/612 = 1817 < 1872, so the bottom
-        # strip stays white.
+        # Letter fits width-limited: 792*1404/612 = 1817 < 1872, bottom stays white.
         self.assertEqual(img.getpixel((700, 1860)), (255, 255, 255))
 
     def test_paper_pro_page_size_from_file(self):
-        # A Paper Pro page stores paper_size 1620x2160; ink and background
-        # must both use it, or ticks drift off the printed boxes.
+        # Ink and background must both use the stored 1620x2160, or ticks drift.
         make(self.p("pp.rm"), "checkbox", (1620, 2160))
         with open(self.p("pp.rm"), "rb") as f:
             self.assertEqual(read_tree(f).scene_info.paper_size, (1620, 2160))

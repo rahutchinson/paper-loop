@@ -19,8 +19,7 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/core"
 )
 
-// fakeAPI is an httptest Messages endpoint. Each request is recorded; replies
-// are served in order from steps (the last one repeats).
+// fakeAPI records each request and serves steps in order (the last repeats).
 type fakeAPI struct {
 	t     *testing.T
 	mu    sync.Mutex
@@ -72,7 +71,6 @@ func (f *fakeAPI) requests() []recorded {
 	return append([]recorded(nil), f.reqs...)
 }
 
-// okReply wraps a JSON payload as the text block of a Messages API reply.
 func okReply(t *testing.T, payload any, stop string) step {
 	t.Helper()
 	b, err := json.Marshal(payload)
@@ -161,7 +159,6 @@ func dig(t *testing.T, v any, path ...any) any {
 	return v
 }
 
-// sketchOK is a minimal valid sketch reply.
 var sketchOK = map[string]any{"part_name": "p", "summary": "ok", "dimensions": []any{}, "assumptions": []any{},
 	"questions": []any{}, "build123d": "print(1)\n", "final": false}
 
@@ -364,8 +361,8 @@ func TestSnakeName(t *testing.T) {
 	}
 }
 
-// Structured outputs require every object to set additionalProperties false;
-// we also list every property as required (nullable instead of optional).
+// Structured outputs need additionalProperties false; every property is also
+// required (nullable instead of optional).
 func TestSchemasAreStrict(t *testing.T) {
 	var walk func(path string, v any)
 	walk = func(path string, v any) {
@@ -396,7 +393,6 @@ func TestSchemasAreStrict(t *testing.T) {
 		}
 	}
 	walk("sketch", sketchSchema)
-	// And the schemas marshal (they go on the wire as JSON).
 	for _, s := range []map[string]any{sketchSchema} {
 		if _, err := json.Marshal(s); err != nil {
 			t.Error(err)

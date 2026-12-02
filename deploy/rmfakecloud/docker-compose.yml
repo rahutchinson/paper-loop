@@ -1,27 +1,18 @@
-# Sync B: self-hosted reMarkable cloud (https://github.com/ddvk/rmfakecloud).
-# Runs next to paper-loop. See docs/sync-b.md.
-#
-#   cd ~/paper-loop/deploy/rmfakecloud
-#   cp env.example env && chmod 600 env && $EDITOR env   # set JWT_SECRET_KEY
-#   mkdir -p data && docker compose up -d
-#   open http://<server>:3000  (first login creates the admin user)
-#
-# data/ holds every synced document. Keep data/ and env out of version control.
-# Do not delete files under data/users/ by hand: rmfakecloud's README warns the
-# next sync then deletes them from the tablet too.
+# Sync B: self-hosted rmfakecloud. See docs/sync-b.md.
+#   cp env.example env && chmod 600 env   # set JWT_SECRET_KEY
+#   mkdir -p data && docker compose up -d   # first login at :3000 creates the admin
+# Never delete files under data/users/ by hand: the next sync deletes them on the tablet.
 services:
   rmfakecloud:
-    # Pin a tag (e.g. ddvk/rmfakecloud:v0.0.32, the latest release on
-    # 2026-11-23) once it is working, so a pull cannot surprise you.
+    # Pin a tag (e.g. v0.0.32) once it works.
     image: ddvk/rmfakecloud:latest
     container_name: rmfakecloud
     restart: unless-stopped
-    # Run as your user so data/ stays owned by you and the
-    # paperloop-rmfakecloud@.path unit can watch it.
+    # Your uid, so data/ stays yours and the .path unit can watch it.
     user: "1000:1000"
     ports:
       - "3000:3000"      # HTTP API + web UI; the tablet proxy points here
-      # - "8883:8883"    # MQTT screen sharing only; not used by paper-loop
+      # - "8883:8883"    # MQTT screen sharing; not used
     env_file:
       - env
     environment:

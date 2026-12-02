@@ -1,11 +1,5 @@
-// Package render turns a downloaded reMarkable document (Backend.Download
-// output) into one PNG per page, implementing core.Renderer.
-//
-// Go does the bookkeeping: unpacking the .rmdoc/.zip, reading page order from
-// the .content file, hashing each page's .rm bytes and rasterising PDF
-// backgrounds with pdftoppm. The strokes themselves are drawn by
-// scripts/render_rm.py (rmscene + Pillow), run once per document through
-// `uv run` in a subprocess with a timeout.
+// Package render turns a downloaded document into one PNG per page; strokes are
+// drawn by scripts/render_rm.py (rmscene + Pillow) via uv.
 package render
 
 import (
@@ -30,42 +24,32 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/state"
 )
 
-// Pinned Python dependencies for scripts/render_rm.py.
 const (
 	RmsceneVersion = "0.8.0"
 	PillowVersion  = "13.0.0"
 )
 
-// ScriptName is the helper script the renderer runs.
 const ScriptName = "render_rm.py"
 
-// EmptyHash is Page.Hash for a page with no .rm file (nothing drawn on it):
-// the sha256 of zero bytes.
+// EmptyHash is the hash of a page with no .rm file: sha256 of zero bytes.
 var EmptyHash = hashBytes(nil)
 
-// Renderer implements core.Renderer. The zero value is usable: every empty
-// field falls back to a default when Render runs.
+// The zero Renderer is usable; empty fields get defaults in Render.
 type Renderer struct {
-	// Python is the command prefix that runs a Python interpreter with
-	// rmscene and Pillow importable; the script path is appended. Default:
-	// DefaultPython().
-	Python []string
-	// Script is the path to render_rm.py. Default: FindScript(ScriptName).
-	Script string
-	// Pdftoppm is the poppler pdftoppm binary. Default "pdftoppm".
+	// Command prefix for a Python with rmscene and Pillow; the script path is appended.
+	Python   []string
+	Script   string
 	Pdftoppm string
-	// Scale multiplies the 1404x1872 screen size of each PNG. Default 1.
+	// multiplies the 1404x1872 screen size
 	Scale float64
-	// Timeout bounds one Render call (all subprocesses). Default 3 minutes.
+	// bounds one Render call; default 3m
 	Timeout time.Duration
-	// MaxArchiveBytes caps how much an archive may expand to. Default 512 MiB.
+	// default 512 MiB
 	MaxArchiveBytes int64
 }
 
 var _ core.Renderer = (*Renderer)(nil)
 
-// New returns a Renderer with defaults filled in where they can be resolved
-// now; Render resolves anything still missing.
 func New() *Renderer {
 	r := &Renderer{}
 	r.fill()
@@ -93,8 +77,7 @@ func (r *Renderer) fill() {
 	}
 }
 
-// DefaultPython is `uv run` with the pinned rmscene and Pillow, in isolated
-// mode (-I) because the script reads untrusted tablet files.
+// -I because the script reads untrusted tablet files.
 func DefaultPython() []string {
 	return []string{
 		UVPath(), "run", "--no-project", "--quiet",
@@ -104,7 +87,6 @@ func DefaultPython() []string {
 	}
 }
 
-// UVPath finds uv on PATH or in ~/.local/bin, else returns "uv".
 func UVPath() string {
 	if p, err := exec.LookPath("uv"); err == nil {
 		return p
@@ -118,9 +100,8 @@ func UVPath() string {
 	return "uv"
 }
 
-// FindScript locates a helper script by name. It checks $PAPERLOOP_SCRIPTS,
-// then scripts/ beside (or one level above) the executable, then scripts/ in
-// the working directory and each of its parents.
+// FindScript checks $PAPERLOOP_SCRIPTS, scripts/ beside or above the executable,
+// then scripts/ in the working dir and its parents.
 func FindScript(name string) (string, error) {
 	var dirs []string
 	if d := os.Getenv("PAPERLOOP_SCRIPTS"); d != "" {
@@ -148,9 +129,7 @@ func FindScript(name string) (string, error) {
 	return "", fmt.Errorf("render: %s not found (set PAPERLOOP_SCRIPTS)", name)
 }
 
-// ScriptPath returns render_rm.py: a copy on disk found by FindScript (so a
-// checkout or $PAPERLOOP_SCRIPTS can override it), or else the copy built
-// into the binary, written to the user cache dir.
+// ScriptPath prefers a copy on disk, else writes the embedded one to the user cache.
 func ScriptPath() (string, error) {
 	if p, err := FindScript(ScriptName); err == nil {
 		return p, nil
@@ -158,8 +137,6 @@ func ScriptPath() (string, error) {
 	return writeEmbedded(ScriptName, paperloop.RenderScript)
 }
 
-// writeEmbedded writes b to <cache>/paperloop/scripts/name unless an
-// identical copy is already there, and returns its path.
 func writeEmbedded(name string, b []byte) (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
@@ -178,15 +155,13 @@ func writeEmbedded(name string, b []byte) (string, error) {
 	return p, nil
 }
 
-// PageError is one page that failed to render.
 type PageError struct {
 	Index int
 	Err   string
 }
 
-// PartialError is returned with the pages that did render when some pages
-// failed (for example a corrupt .rm). Callers that would rather process the
-// good pages than retry forever can check for it with errors.As.
+// PartialError comes with the pages that did render, so callers can process
+// the good ones instead of retrying forever.
 type PartialError struct {
 	Failed []PageError
 }
@@ -200,7 +175,6 @@ func (e *PartialError) Error() string {
 	return strings.TrimSuffix(b.String(), ";")
 }
 
-// pageJob is one page to draw.
 type pageJob struct {
 	index    int
 	rm       string // "" when the page has no .rm
@@ -211,13 +185,10 @@ type pageJob struct {
 	rotation int
 }
 
-// Render implements core.Renderer. downloaded is an .rmdoc/.zip archive, an
-// unpacked directory, or a bare PDF. PNGs are written to outDir as
-// <doc-name>-pNNN.png; temporary files are removed before returning.
+// Render takes an .rmdoc/.zip, an unpacked dir, a PDF or an image.
 func (r *Renderer) Render(ctx context.Context, downloaded string, doc core.Doc, outDir string) ([]core.Page, error) {
 	if isImage(downloaded) {
-		// A photo or scan from the local backend: the image itself is the
-		// one inked page. No Python involved.
+		// A photo or scan from the local backend is one inked page; no Python.
 		if err := os.MkdirAll(outDir, 0o755); err != nil {
 			return nil, err
 		}
@@ -309,7 +280,6 @@ func (r *Renderer) Render(ctx context.Context, downloaded string, doc core.Doc, 
 	return pages, nil
 }
 
-// plan lists the pages to render in display order with their hashes.
 func (r *Renderer) plan(ctx context.Context, loc located, work string) ([]pageJob, error) {
 	var jobs []pageJob
 	add := func(rm string, pdfPage, rotation int) error {
@@ -355,7 +325,6 @@ func (r *Renderer) plan(ctx context.Context, loc located, work string) ([]pageJo
 			}
 		}
 	case loc.PDF != "":
-		// A plain PDF with no annotations: render every page.
 		bgs, err := r.pdfAll(ctx, loc.PDF, work)
 		if err != nil {
 			return nil, err
@@ -370,13 +339,10 @@ func (r *Renderer) plan(ctx context.Context, loc located, work string) ([]pageJo
 	return jobs, nil
 }
 
-// bgLongSide is the long side PDF backgrounds are rasterised at: the
-// largest supported screen (Paper Pro, 2160 px). render_rm.py fits the
-// background to the page size each .rm file stores, so this only needs to
-// be at least that big; rM2 pages are downscaled from it.
+// bgLongSide is the Paper Pro's long side, the largest screen; render_rm.py
+// fits the background to each page, so smaller screens are downscaled.
 const bgLongSide = "2160"
 
-// pdfPage rasterises one 0-based PDF page, long side bgLongSide px.
 func (r *Renderer) pdfPage(ctx context.Context, pdf string, page int, work string) (string, error) {
 	prefix := filepath.Join(work, fmt.Sprintf("bg-%04d", page))
 	n := strconv.Itoa(page + 1)
@@ -390,7 +356,6 @@ func (r *Renderer) pdfPage(ctx context.Context, pdf string, page int, work strin
 
 var bgNum = regexp.MustCompile(`-(\d+)\.png$`)
 
-// pdfAll rasterises every PDF page and returns the PNGs in page order.
 func (r *Renderer) pdfAll(ctx context.Context, pdf, work string) ([]string, error) {
 	dir := filepath.Join(work, "all")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -474,7 +439,6 @@ func (r *Renderer) runScript(ctx context.Context, jobs []pageJob, work string) (
 	return out.Pages, nil
 }
 
-// isImage reports whether path is a .png/.jpg/.jpeg file.
 func isImage(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".png", ".jpg", ".jpeg":
@@ -483,8 +447,7 @@ func isImage(path string) bool {
 	return false
 }
 
-// renderImage copies a photo/scan to outDir as page 1. Its hash is the hash
-// of the image bytes, so replacing the photo counts as a changed page.
+// Hashing the image bytes makes a replaced photo a changed page.
 func renderImage(src string, doc core.Doc, outDir string) ([]core.Page, error) {
 	raw, err := os.ReadFile(src)
 	if err != nil {
@@ -507,7 +470,6 @@ func hashBytes(b []byte) string {
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
-// slug makes a doc name safe as a file-name prefix.
 func slug(name string) string {
 	s := strings.Trim(unsafeName.ReplaceAllString(name, "_"), "._")
 	if len(s) > 60 {
@@ -535,9 +497,7 @@ func copyFile(src, dst string) error {
 	return os.WriteFile(dst, b, 0o644)
 }
 
-// HashFile returns the page hash Render would compute for an .rm file, so
-// callers can check for changes without rendering. A missing file hashes to
-// EmptyHash, matching a page with nothing drawn on it.
+// HashFile is Render's page hash without rendering; a missing file is EmptyHash.
 func HashFile(path string) (string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {

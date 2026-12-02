@@ -3,9 +3,6 @@ Description=paper-loop: poke the watch server after an rmfakecloud sync by %i
 
 [Service]
 Type=oneshot
-# The script POSTs to the watch server only when .root.history grew (a new
-# root was committed): the path unit also fires on plain root reads, see
-# deploy/rmfakecloud-hook.sh. Port must match server.listen in
-# paperloop.toml (default :8793); override with
+# Port must match server.listen; override with
 #   Environment=PAPERLOOP_HOOK_URL=http://127.0.0.1:PORT/hook/sync
 ExecStart=/bin/sh %h/paper-loop/deploy/rmfakecloud-hook.sh %i

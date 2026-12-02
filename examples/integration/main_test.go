@@ -49,7 +49,6 @@ func TestExampleWithRealClient(t *testing.T) {
 	if err != nil || string(b) != "ISO-10303-21;" {
 		t.Fatalf("attachment not saved: %q %v", b, err)
 	}
-	// A wrong token is refused.
 	if _, err := sources.NewWebhook("http://127.0.0.1:39417", "nope").Send(ctx, core.Event{Type: core.EventAlert, Title: "x"}); err == nil {
 		t.Fatal("bad token accepted")
 	}

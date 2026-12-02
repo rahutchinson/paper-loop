@@ -14,26 +14,15 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/core"
 )
 
-// Local is a core.Backend over a plain directory tree that mirrors tablet
-// folders: <root>/Sketches, ... Each folder holds documents as
-//
-//   - <name>.pdf / <name>.epub          (Kind pdf / epub)
-//   - <name>.rmdoc / <name>.zip         (rmapi-style archive; Kind from .content)
-//   - <name>/ containing a .content or .rm files (an unpacked notebook)
-//   - <name>.png / .jpg / .jpeg         (Kind image: a photo or scan of a
-//     handwritten page, read as one inked page; for testing without a tablet)
-//
-// Any other sub-directory is a sub-folder and is not listed. Names starting
-// with "." are ignored. Doc.ID is the slash-separated path relative to root
-// and Doc.Modified the newest mtime in the document (for a directory, of any
-// file inside it), so annotating a page bumps it.
+// Local mirrors tablet folders as a directory tree. A document is a .pdf/.epub,
+// an .rmdoc/.zip archive, an unpacked notebook dir, or a .png/.jpg photo of a page.
+// Doc.ID is the path under root; Doc.Modified is the newest mtime inside it.
 type Local struct {
 	root string
 }
 
 var _ core.Backend = (*Local)(nil)
 
-// NewLocal returns a local backend rooted at root (created if missing).
 func NewLocal(root string) (*Local, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
@@ -45,14 +34,11 @@ func NewLocal(root string) (*Local, error) {
 	return &Local{root: abs}, nil
 }
 
-// Name implements core.Backend.
 func (l *Local) Name() string { return "local" }
 
-// Root is the directory the backend serves.
 func (l *Local) Root() string { return l.root }
 
-// dir maps a tablet folder to a directory under root; cleaning the path as
-// rooted first keeps ".." from escaping root.
+// Cleaning the path as rooted keeps ".." from escaping root.
 func (l *Local) dir(folder string) string {
 	return filepath.Join(l.root, filepath.FromSlash(cleanFolder(folder)))
 }
@@ -63,7 +49,6 @@ func isDocExt(ext string) bool {
 	return ext == ".pdf" || ext == ".epub" || isArchiveExt(ext)
 }
 
-// List implements core.Backend. A missing folder yields no docs.
 func (l *Local) List(ctx context.Context, folder string) ([]core.Doc, error) {
 	folder = cleanFolder(folder)
 	dir := l.dir(folder)
@@ -123,16 +108,13 @@ func (l *Local) List(ctx context.Context, folder string) ([]core.Doc, error) {
 				}
 			}
 		}
-		// A directory tree may come from a copy or sync tool that keeps only
-		// minute (or coarser) mtimes; key such docs by content instead.
+		// Copy/sync tools may keep only minute mtimes; key such docs by content.
 		doc.Coarse = doc.Modified.Second() == 0 && doc.Modified.Nanosecond() == 0
 		docs = append(docs, doc)
 	}
 	return docs, nil
 }
 
-// notebookDir reports whether dir is an unpacked document (has a .content or
-// .rm file anywhere inside) and the newest mtime of anything in it.
 func notebookDir(dir string) (bool, time.Time, error) {
 	var isNB bool
 	var newest time.Time
@@ -147,9 +129,7 @@ func notebookDir(dir string) (bool, time.Time, error) {
 		if info.ModTime().After(newest) {
 			newest = info.ModTime()
 		}
-		// A notebook is <name>/<id>.content plus <name>/<id>/<page>.rm. Look
-		// no deeper, so a plain folder holding notebooks (Finished/<model>/)
-		// is not itself mistaken for one.
+		// Look no deeper, so a folder holding notebooks is not mistaken for one.
 		depth := strings.Count(filepath.ToSlash(strings.TrimPrefix(p, dir)), "/")
 		if d.IsDir() && depth >= 2 {
 			return filepath.SkipDir
@@ -167,7 +147,6 @@ func notebookDir(dir string) (bool, time.Time, error) {
 	return isNB, newest, err
 }
 
-// resolve maps a Doc.ID back to a path, refusing anything outside root.
 func (l *Local) resolve(id string) (string, error) {
 	clean := path.Clean("/" + filepath.ToSlash(id))
 	if clean == "/" {
@@ -176,8 +155,6 @@ func (l *Local) resolve(id string) (string, error) {
 	return filepath.Join(l.root, filepath.FromSlash(clean)), nil
 }
 
-// Download implements core.Backend: the document (file or directory) is
-// copied into a fresh directory under destDir and that copy's path returned.
 func (l *Local) Download(ctx context.Context, doc core.Doc, destDir string) (string, error) {
 	src, err := l.resolve(doc.ID)
 	if err != nil {
@@ -207,10 +184,8 @@ func (l *Local) Download(ctx context.Context, doc core.Doc, destDir string) (str
 	return dst, nil
 }
 
-// Upload implements core.Backend: localPath is copied into folder (created if
-// missing) under its own base name. Any existing document with the same
-// visible name, in whatever form, is replaced. The new file is written to a
-// temp name and renamed so a concurrent List never sees a partial file.
+// Upload replaces any doc with the same visible name, in any form. It writes to a
+// temp name and renames, so a concurrent List never sees a partial file.
 func (l *Local) Upload(ctx context.Context, localPath, folder string) error {
 	base := filepath.Base(localPath)
 	ext := strings.ToLower(filepath.Ext(base))
@@ -310,8 +285,6 @@ func copyTree(ctx context.Context, src, dst string) error {
 	})
 }
 
-// Move moves doc (a file or notebook directory, identified by its ID, the
-// path relative to the root) into folder, creating folder if missing.
 func (l *Local) Move(ctx context.Context, doc core.Doc, folder string) error {
 	if err := ctx.Err(); err != nil {
 		return err

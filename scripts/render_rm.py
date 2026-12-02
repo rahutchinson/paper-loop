@@ -1,37 +1,14 @@
 """Render reMarkable v6 .rm pages to PNG, optionally over a PDF background.
 
-Run via the Go renderer (internal/render), which invokes:
+Job on stdin: {"scale": 1.0, "pages": [{"rm", "out", "background", "rotate"}]}
+(rotate is counter-clockwise, applied last). Prints {"pages": [{"out",
+"strokes", "width", "height", "error"}]}; a bad page gets an error, the rest
+still render.
 
-    uv run --no-project --quiet --with rmscene==0.8.0 --with pillow==13.0.0 \
-        python -I scripts/render_rm.py < job.json
-
-The job (JSON on stdin):
-
-    {"scale": 1.0,
-     "pages": [{"rm": "/path/page.rm" | null,
-                "out": "/path/page.png",
-                "background": "/path/bg.png" | null,
-                "rotate": 0 | 90 | 180 | 270}]}   # counter-clockwise, applied last
-
-and prints one JSON result on stdout:
-
-    {"pages": [{"out": "...", "strokes": 3, "width": 1404, "height": 1872,
-                "error": null}]}
-
-A page that fails to parse gets an "error" string but the others still
-render. The process exits non-zero only when the job itself is unusable.
-
-Coordinates: v6 scenes use screen pixels with x=0 at the horizontal centre
-of the page and y=0 at the top. The page size is the one the .rm file
-stores (SceneInfo paper_size: 1404x1872 on a reMarkable 2, 1620x2160 on a
-Paper Pro); files without it are taken as reMarkable 2. A PDF
-background is fitted inside the screen, centred horizontally and aligned
-to the top, which is how the tablet lays out a page at default zoom.
-Strokes below or beside the screen (scrolled notebook pages) grow the
-canvas so nothing is clipped.
-
-The .rm files are untrusted input; this script never executes anything
-from them, only parses with rmscene.
+v6 coordinates: x=0 at the page's horizontal centre, y=0 at the top, in the
+paper_size the file stores (else rM2 1404x1872). The PDF background is fitted
+width-centred and top-aligned, as on the tablet. Strokes off the screen grow
+the canvas. The .rm files are untrusted and only parsed.
 """
 
 from __future__ import annotations
@@ -88,8 +65,7 @@ def collect_strokes(tree) -> list[Stroke]:
             origin = getattr(group, "anchor_origin_x", None)
             if origin is not None and origin.value is not None:
                 ox += float(origin.value)
-            # anchor_y depends on typed-text layout; strokes anchored to typed
-            # text are drawn at their unanchored y (same fallback as rmc).
+            # anchor_y needs typed-text layout; use the unanchored y, as rmc does.
         for child in group.children.values():
             if isinstance(child, si.Group):
                 vis = getattr(child, "visible", None)
@@ -193,8 +169,7 @@ def render_page(rm: str | None, out: str, background: str | None, scale: float,
             left, top = px(-bg.width / (2 * scale), 0.0)
             canvas.alpha_composite(bg, (int(round(left)), int(round(top))))
 
-    # Opaque ink straight onto the canvas; translucent tools on their own
-    # layer so overlapping segments of one stroke don't stack up darker.
+    # Translucent tools get their own layer so a stroke's overlaps don't darken.
     for s in strokes:
         if s.alpha >= 255:
             draw_stroke(ImageDraw.Draw(canvas), s, px, scale, s.rgb + (255,))

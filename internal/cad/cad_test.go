@@ -11,9 +11,7 @@ import (
 	"time"
 )
 
-// fakeUV writes a stand-in for uv that logs its argv to $OUT_DIR/../argv
-// and runs the "python script" (the last argument) with sh, so test scripts
-// are shell.
+// fakeUV logs argv to $OUT_DIR/../argv and runs the last argument with sh.
 func fakeUV(t *testing.T) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "uv")
@@ -186,8 +184,7 @@ func TestRunFailureIsRetryableWithStderr(t *testing.T) {
 
 func TestRunTimeoutKillsProcessGroup(t *testing.T) {
 	r, _ := newFake(t, 300*time.Millisecond)
-	// A grandchild holding stdout open: without a group kill, Wait would
-	// block until WaitDelay (5s) or the sleep ends (30s).
+	// A grandchild holding stdout open: without a group kill, Wait blocks.
 	script := `sleep 30 & sleep 30`
 	start := time.Now()
 	res, err := r.Run(context.Background(), script, "p")
@@ -315,9 +312,7 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
-// TestRealBuild123dFixture runs the known-good plate fixture through real uv
-// and build123d (first run downloads ~60 packages), converting its SVG view
-// to PNG with the default converter.
+// Real uv + build123d; the first run downloads ~60 packages.
 func TestRealBuild123dFixture(t *testing.T) {
 	if testing.Short() {
 		t.Skip("-short")
@@ -359,8 +354,7 @@ func TestRealBuild123dFixture(t *testing.T) {
 	t.Logf("built in %s: %s, %s (%d bytes), %d extra views", res.Duration, res.STEP, res.PNG, len(png), len(res.Views))
 }
 
-// The CAD WorkRoot (<work.dir>/cad) does not exist on a fresh deploy; Run
-// must create it rather than fail at setup.
+// A fresh deploy has no WorkRoot; Run must create it.
 func TestRunCreatesMissingWorkRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "fresh", "cad")
 	r := New(Config{UV: fakeUV(t), Timeout: 10 * time.Second, WorkRoot: root})
@@ -372,8 +366,7 @@ func TestRunCreatesMissingWorkRoot(t *testing.T) {
 	res.Cleanup()
 }
 
-// Dependencies are installed once, outside the script's timeout; a failed
-// install is a temporary (outage) error, not the script's fault.
+// A failed dependency install is an outage, not the script's fault.
 func TestWarmOnceAndTemporaryOnFailure(t *testing.T) {
 	uv := fakeUV(t)
 	r := New(Config{UV: uv, Timeout: 10 * time.Second, WorkRoot: t.TempDir()})

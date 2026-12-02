@@ -17,7 +17,6 @@ import (
 	"github.com/go-pdf/fpdf"
 )
 
-// Sketch is the content of one CAD drawing sheet.
 type Sketch struct {
 	Name      string    // part name, e.g. "shelf_bracket"
 	Rev       string    // revision letter, e.g. "A"
@@ -28,30 +27,18 @@ type Sketch struct {
 	Date      time.Time // printed in the title block; zero means today
 }
 
-// View is one labelled extra drawing (same formats as Sketch.ViewPath).
 type View struct {
 	Label string // e.g. "Front"
 	Path  string
 }
 
-// SheetName is the visible document name the drawing is uploaded as.
 func SheetName(name, rev string) string {
 	return strings.TrimSpace(name) + " rev " + strings.ToUpper(strings.TrimSpace(rev))
 }
 
-// SketchSheet lays out a multi-page drawing sheet:
-//
-//	page 1: title, the rendered view as large as fits, the start of the
-//	        summary, and the title block with the FINAL tick box;
-//	page 2: "More views" (front/top/right/iso2 in a 2x2 grid), when given;
-//	next:   the full "Read from your sketch" summary and every question with
-//	        ruled answer space, flowing onto more pages as needed;
-//	last:   "Design notes" (ruled) and "Redesign" (5 mm dot grid).
-//
-// Every page has a footer "<name> rev X · page n/N". A view that cannot be
-// drawn (missing file, bad SVG, unsupported format) does not fail the sheet:
-// a placeholder box says why, and Doc.Text says the same. Doc.Text describes
-// every page's print in order.
+// SketchSheet: page 1 view + title block (FINAL box), page 2 extra views,
+// then summary and questions, last notes + redesign grid. A view that cannot be
+// drawn gets a placeholder instead of failing the sheet.
 func SketchSheet(opt Options, s Sketch) (Doc, error) {
 	opt = opt.norm()
 	date := s.Date
@@ -81,7 +68,6 @@ func SketchSheet(opt Options, s Sketch) (Doc, error) {
 	summary := strings.TrimSpace(cleanText(s.Summary))
 	qs := questionLines(s.Questions)
 
-	// One text section per printed page, joined with page headers at the end.
 	var pages []*strings.Builder
 	var txt *strings.Builder
 	frame := func() {
@@ -89,8 +75,6 @@ func SketchSheet(opt Options, s Sketch) (Doc, error) {
 		p.f.SetDrawColor(0, 0, 0)
 		p.f.Rect(M, M, W-2*M, H-2*M, "D")
 	}
-	// newSheet starts a page after the first: frame, section title and the
-	// sheet name in grey on the right. It returns the first free y.
 	newSheet := func(title string) float64 {
 		p.f.AddPage()
 		txt = &strings.Builder{}
@@ -112,7 +96,7 @@ func SketchSheet(opt Options, s Sketch) (Doc, error) {
 		qPage = 3
 	}
 
-	// ---- Page 1: title, big view, summary start, title block. ----
+	// Page 1: title, big view, summary start, title block.
 	txt = &strings.Builder{}
 	pages = append(pages, txt)
 	frame()
@@ -136,8 +120,6 @@ func SketchSheet(opt Options, s Sketch) (Doc, error) {
 	tbH := tbRowH * float64(len(tbRows))
 	tbX, tbY := W-M-tbW, H-M-tbH
 
-	// The start of the summary sits above the title block; the view gets
-	// everything between the title and it.
 	head := "Summary"
 	if rev != "A" {
 		head = "Changes in this rev"
@@ -180,7 +162,6 @@ func SketchSheet(opt Options, s Sketch) (Doc, error) {
 		}
 	}
 
-	// Markup hint beside the title block, and the title block.
 	hint := fmt.Sprintf("Mark up any page: circle, cross out, write dims. Questions: page %d. Notes and redesign: last page.", qPage)
 	hl, _ := p.wrap(hint, tbX-x0-3, sizeFooter, "", 5)
 	hy := tbY + tbH - float64(len(hl))*lh(sizeFooter) - 1
@@ -206,7 +187,7 @@ func SketchSheet(opt Options, s Sketch) (Doc, error) {
 		p.f.SetTextColor(0, 0, 0)
 		vx, vw, style := tbX+keyW+1.5, tbW-keyW-3, "B"
 		if r.k == "FINAL" {
-			// A real tick box: ticking it on the tablet files the part.
+			// Ticking this box on the tablet files the part.
 			box := tbRowH - 2
 			p.f.SetLineWidth(0.4)
 			p.f.Rect(vx, ry+1, box, box, "D")
@@ -224,7 +205,7 @@ func SketchSheet(opt Options, s Sketch) (Doc, error) {
 	fmt.Fprintf(txt, "Grey hint left of the title block: %q\n", hint)
 	txt.WriteString("A tick in the FINAL box files this rev as the finished part.\n")
 
-	// ---- Page 2: more views, 2x2. ----
+	// Page 2: more views, 2x2.
 	if viewsPage {
 		y := newSheet("More views")
 		txt.WriteString("Extra line drawings of the same model (hidden lines dotted), each labelled:\n")
@@ -232,9 +213,7 @@ func SketchSheet(opt Options, s Sketch) (Doc, error) {
 		rows := (len(s.Views) + cols - 1) / cols
 		cellW := (cw - gap) / 2
 		cellH := (bottom - y - float64(rows-1)*gap) / float64(max(rows, 2))
-		// Orthographic views (front/top/right) are drawn at one common
-		// scale, the largest at which every one of them fits its cell, so
-		// they read true to size against each other.
+		// Orthographic views share one scale so they read true to size.
 		lt := lh(sizeSmall) + 0.5
 		common := 0.0
 		for _, v := range s.Views {
@@ -265,7 +244,7 @@ func SketchSheet(opt Options, s Sketch) (Doc, error) {
 		}
 	}
 
-	// ---- Next: full summary, then every question, flowing. ----
+	// Next: full summary, then every question, flowing.
 	y = newSheet("Read from your sketch")
 	if summary != "" {
 		lines, _ := p.wrap(summary, cw, size, "", 0)
@@ -289,8 +268,7 @@ func SketchSheet(opt Options, s Sketch) (Doc, error) {
 	y += 4
 	const answerPitch, answerLines = 7.5, 2
 	answerH := answerPitch*answerLines + 4
-	// Keep the heading with the first question (or the "None." line); on a
-	// fresh page the section title is the heading.
+	// Keep the heading with the first question.
 	first := lh(size)
 	if len(qs) > 0 {
 		l, _ := p.wrap("Q1. "+qs[0], cw, size, "", 0)
@@ -321,7 +299,6 @@ func SketchSheet(opt Options, s Sketch) (Doc, error) {
 			p.text(x0, y, cw, size, "", l, "L")
 			y += lh(size)
 		}
-		// Answer space: faint baselines to write on.
 		for k := 1; k <= answerLines; k++ {
 			p.rule(x0+6, y+float64(k)*answerPitch, x1, 0.2, 170)
 		}
@@ -329,7 +306,7 @@ func SketchSheet(opt Options, s Sketch) (Doc, error) {
 		fmt.Fprintf(txt, "%s%s\n(answer space)\n", label, q)
 	}
 
-	// ---- Last: design notes and redesign. ----
+	// Last: design notes and redesign.
 	y = newSheet("Notes & redesign")
 	sub := "Write notes or instructions for the next rev. Draw a new or changed shape in Redesign."
 	p.f.SetTextColor(90, 90, 90)
@@ -381,8 +358,7 @@ func questionLines(s string) []string {
 	return out
 }
 
-// drawView fits the view into box {x, y, w, h}. It returns "" when the view
-// was drawn, or a short reason printed in a placeholder instead.
+// drawView returns "" when drawn, else the reason shown in a placeholder.
 func orthoView(label string) bool {
 	switch strings.ToLower(strings.TrimSpace(label)) {
 	case "front", "top", "right", "left", "back", "bottom":
@@ -391,7 +367,6 @@ func orthoView(label string) bool {
 	return false
 }
 
-// fitScale is the scale at which d fits a w x h box.
 func fitScale(d *svgDrawing, w, h float64) float64 {
 	dw, dh := d.MaxX-d.MinX, d.MaxY-d.MinY
 	switch {
@@ -407,7 +382,6 @@ func fitScale(d *svgDrawing, w, h float64) float64 {
 
 func (p *page) drawView(path string, box [4]float64) string { return p.drawViewAt(path, box, 0) }
 
-// drawViewAt is drawView with a fixed SVG scale (0 = fit the box).
 func (p *page) drawViewAt(path string, box [4]float64, scale float64) string {
 	x, y, w, h := box[0], box[1], box[2], box[3]
 	p.f.SetLineWidth(0.2)
@@ -456,7 +430,6 @@ func shortErr(err error) string {
 
 func (p *page) drawSVG(d *svgDrawing, x, y, w, h float64) { p.drawSVGAt(d, x, y, w, h, 0) }
 
-// drawSVGAt draws d centred in the box at scale (0 = fit the box).
 func (p *page) drawSVGAt(d *svgDrawing, x, y, w, h, scale float64) {
 	dw, dh := d.MaxX-d.MinX, d.MaxY-d.MinY
 	if scale <= 0 {
@@ -465,7 +438,7 @@ func (p *page) drawSVGAt(d *svgDrawing, x, y, w, h, scale float64) {
 	ox := x + (w-dw*scale)/2 - d.MinX*scale
 	oy := y + (h-dh*scale)/2 - d.MinY*scale
 	for _, s := range d.Strokes {
-		// Darken light strokes a little: grays wash out on e-ink.
+		// Darken light strokes: grays wash out on e-ink.
 		r, g, b := s.R*3/4, s.G*3/4, s.B*3/4
 		p.f.SetDrawColor(r, g, b)
 		if s.Dashed {
@@ -488,9 +461,8 @@ func (p *page) drawSVGAt(d *svgDrawing, x, y, w, h, scale float64) {
 	p.f.SetLineCapStyle("butt")
 }
 
-// drawRaster decodes the image itself (so 16-bit, interlaced or alpha PNGs
-// that fpdf rejects still work), flattens it onto white, and embeds it as an
-// 8-bit PNG fitted into the box.
+// drawRaster decodes the image itself, since fpdf rejects 16-bit, interlaced
+// and alpha PNGs.
 func (p *page) drawRaster(path string, x, y, w, h float64) error {
 	f, err := os.Open(path)
 	if err != nil {

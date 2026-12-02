@@ -5,10 +5,8 @@ import (
 	"unicode"
 )
 
-// The core PDF fonts (Helvetica) only cover Windows-1252. Text is first
-// normalized to runes cp1252 can show (cleanText, kept as UTF-8 so the
-// plain-text summary matches what is printed), then encoded byte-for-byte
-// for fpdf (encode1252).
+// Helvetica covers only cp1252: text is cleaned to cp1252 runes (kept as UTF-8
+// so the text summary matches the print), then encoded for fpdf.
 
 var cp1252High = map[rune]byte{
 	'€': 0x80, '‚': 0x82, 'ƒ': 0x83, '„': 0x84, '…': 0x85, '†': 0x86, '‡': 0x87,
@@ -37,7 +35,6 @@ func representable(r rune) bool {
 	return ok
 }
 
-// cleanText returns s with only cp1252-printable runes, newlines kept.
 func cleanText(s string) string {
 	s = replacements.Replace(s)
 	var b strings.Builder
@@ -56,12 +53,10 @@ func cleanText(s string) string {
 	return b.String()
 }
 
-// oneLine collapses whitespace and newlines.
 func oneLine(s string) string {
 	return strings.Join(strings.Fields(cleanText(s)), " ")
 }
 
-// encode1252 converts already-cleaned UTF-8 to cp1252 bytes.
 func encode1252(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))

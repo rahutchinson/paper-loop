@@ -1,5 +1,3 @@
-// Package sources holds the integration clients (core.Integration): the
-// webhook, and the local events log used when no webhook is set.
 package sources
 
 import (
@@ -21,15 +19,7 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/core"
 )
 
-// Webhook implements core.Integration over HTTP. The contract, relative to
-// BaseURL (documented in docs/integration.md):
-//
-//	POST /events   one core.Event as JSON; with attachments,
-//	               multipart/form-data: an "event" field holding the JSON
-//	               plus one "files" part per file. 2xx; an optional
-//	               {"link": "..."} body.
-//
-// Token, when set, is sent as "Authorization: Bearer <token>".
+// Webhook implements the contract in docs/integration.md.
 type Webhook struct {
 	BaseURL string
 	Token   string
@@ -38,7 +28,6 @@ type Webhook struct {
 
 var _ core.Integration = (*Webhook)(nil)
 
-// NewWebhook returns a client for baseURL.
 func NewWebhook(baseURL, token string) *Webhook {
 	return &Webhook{BaseURL: strings.TrimRight(baseURL, "/"), Token: strings.TrimSpace(token)}
 }
@@ -68,8 +57,6 @@ func (w *Webhook) do(req *http.Request, upload bool, out any) error {
 	return doJSON(w.client(upload), req, "integration", out)
 }
 
-// Send posts ev to /events and returns the link the integration answered
-// with ("" if none).
 func (w *Webhook) Send(ctx context.Context, ev core.Event) (string, error) {
 	if strings.TrimSpace(ev.Title) == "" {
 		return "", errors.New("integration: event title is required")
@@ -88,7 +75,7 @@ func (w *Webhook) Send(ctx context.Context, ev core.Event) (string, error) {
 				return "", fmt.Errorf("integration: attachment: %w", err)
 			}
 		}
-		// Stream the files (STEP files can be large).
+		// Stream: STEP files can be large.
 		pr, pw := io.Pipe()
 		mw := multipart.NewWriter(pw)
 		ctype = mw.FormDataContentType()
@@ -115,8 +102,7 @@ func (w *Webhook) Send(ctx context.Context, ev core.Event) (string, error) {
 	return out.Link, nil
 }
 
-// Log implements core.Integration without any outside service: events are
-// appended as JSON lines to Path (attachments are listed by path). It is what a fresh install uses until a webhook is set.
+// Log appends events as JSON lines when no webhook is set.
 type Log struct {
 	Path string
 	mu   sync.Mutex
@@ -173,7 +159,6 @@ func writeMultipart(mw *multipart.Writer, fields [][2]string, files []string) er
 	return nil
 }
 
-// HTTPError is a non-2xx answer from an HTTP service.
 type HTTPError struct {
 	Service, Method, Path string
 	Status                int
@@ -184,12 +169,9 @@ func (e *HTTPError) Error() string {
 	return fmt.Sprintf("%s: %s %s: %d %s", e.Service, e.Method, e.Path, e.Status, e.Msg)
 }
 
-// Temporary reports whether retrying later may succeed: 5xx (the service
-// is restarting or broken) and 429.
 func (e *HTTPError) Temporary() bool { return e.Status >= 500 || e.Status == 429 }
 
-// doJSON runs req and decodes a 2xx JSON body into out. Non-2xx responses
-// become *HTTPError carrying the server's {"detail"|"error": ...} message.
+// doJSON turns non-2xx into *HTTPError with the server's detail/error message.
 func doJSON(c *http.Client, req *http.Request, name string, out any) error {
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.Do(req)

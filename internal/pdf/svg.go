@@ -10,15 +10,12 @@ import (
 	"strings"
 )
 
-// This file is a small SVG-to-polyline flattener, enough for the line
-// drawings build123d's ExportSVG writes (<g transform>, <line>, <path> with
-// M/L/H/V/C/S/Q/T/A/Z, plus <polyline>, <polygon>, <rect>, <circle>,
-// <ellipse>). fpdf's own SVGBasicParse only reads top-level <path> elements
-// with unitless width/height, which build123d output never is.
+// A small SVG-to-polyline flattener for build123d's ExportSVG output. fpdf's
+// SVGBasicParse only reads top-level <path> with unitless sizes, which this never is.
 
 type pt struct{ X, Y float64 }
 
-// mat is an affine transform [a c e; b d f; 0 0 1] as in SVG matrix(a,b,c,d,e,f).
+// mat is [a c e; b d f; 0 0 1], as in SVG matrix(a,b,c,d,e,f).
 type mat struct{ a, b, c, d, e, f float64 }
 
 var identity = mat{1, 0, 0, 1, 0, 0}
@@ -38,7 +35,6 @@ func (m mat) apply(p pt) pt {
 	return pt{m.a*p.X + m.c*p.Y + m.e, m.b*p.X + m.d*p.Y + m.f}
 }
 
-// svgStroke is one drawable polyline with its resolved style.
 type svgStroke struct {
 	Pts     []pt
 	R, G, B int
@@ -59,7 +55,6 @@ type svgStyle struct {
 	visible bool
 }
 
-// parseSVGFile flattens an SVG file into polylines in user space.
 func parseSVGFile(path string) (*svgDrawing, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -159,7 +154,7 @@ func attrMap(attrs []xml.Attr) map[string]string {
 	for _, a := range attrs {
 		m[a.Name.Local] = a.Value
 	}
-	// Inline style="stroke:...;stroke-dasharray:..." overrides attributes.
+	// Inline style overrides attributes.
 	if st, ok := m["style"]; ok {
 		for _, decl := range strings.Split(st, ";") {
 			k, v, ok := strings.Cut(decl, ":")
@@ -183,7 +178,6 @@ func num(attrs map[string]string, k string) float64 {
 	return f
 }
 
-// shapePolylines converts one element into polylines in its local space.
 func shapePolylines(name string, a map[string]string) ([][]pt, error) {
 	switch name {
 	case "line":
@@ -235,7 +229,6 @@ func ellipsePoly(cx, cy, rx, ry float64) []pt {
 	return out
 }
 
-// parseNumbers reads an SVG number list ("1,2 -3.5e2.5" style).
 func parseNumbers(s string) ([]float64, error) {
 	var out []float64
 	sc := numScanner{s: s}
@@ -308,7 +301,7 @@ func (n *numScanner) number() (float64, error) {
 	return strconv.ParseFloat(n.s[start:n.i], 64)
 }
 
-// flag reads an arc flag, which may be written without separators ("0 01").
+// Arc flags may be written without separators ("0 01").
 func (n *numScanner) flag() (bool, error) {
 	n.skipSep()
 	if n.done() {
@@ -331,7 +324,6 @@ func abbreviate(s string, n int) string {
 
 const curveSteps = 16
 
-// parsePath flattens path data into polylines (one per subpath).
 func parsePath(d string) ([][]pt, error) {
 	sc := &numScanner{s: d}
 	var polys [][]pt
@@ -525,8 +517,7 @@ func isCmd(c byte) bool {
 	return strings.IndexByte("MmLlHhVvCcSsQqTtAaZz", c) >= 0
 }
 
-// arcPoints flattens an SVG elliptical arc (endpoint parameterization, per
-// SVG 1.1 appendix F.6) into points after p0, ending exactly at p1.
+// arcPoints follows SVG 1.1 appendix F.6 and ends exactly at p1.
 func arcPoints(p0, p1 pt, rx, ry, phiDeg float64, large, sweep bool) []pt {
 	if p0 == p1 {
 		return nil
@@ -581,7 +572,6 @@ func arcPoints(p0, p1 pt, rx, ry, phiDeg float64, large, sweep bool) []pt {
 	return append(out, p1)
 }
 
-// parseTransform reads an SVG transform list.
 func parseTransform(s string) (mat, error) {
 	m := identity
 	rest := strings.TrimSpace(s)
@@ -639,7 +629,6 @@ var namedColors = map[string][3]int{
 	"lightgray": {211, 211, 211}, "silver": {192, 192, 192},
 }
 
-// parseColor reads rgb(r,g,b), #rgb, #rrggbb or a few names; default black.
 func parseColor(s string) (int, int, int) {
 	s = strings.ToLower(strings.TrimSpace(s))
 	if c, ok := namedColors[s]; ok {

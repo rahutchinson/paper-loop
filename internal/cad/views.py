@@ -1,12 +1,4 @@
-"""Extra line drawings of a STEP file for the rev sheet's "More views" page.
-
-Usage: python -I views.py <part.step>   (writes into $OUT_DIR)
-
-Writes front.svg, top.svg, right.svg (orthographic, along the axes) and
-iso2.svg (isometric from the corner opposite the model script's view), each
-with hidden lines dotted. One view failing does not stop the others; the
-last stdout line is JSON {"written": [...], "failed": {...}}.
-"""
+"""Extra views of a STEP for the rev sheet. Last stdout line: {"written": [...], "failed": {...}}."""
 import json
 import os
 import sys

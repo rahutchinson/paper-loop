@@ -7,25 +7,20 @@ import (
 	"strings"
 )
 
-// contentPage is one page of a document as listed in its .content file.
 type contentPage struct {
 	ID string
-	// PDFPage is the 0-based page of the backing PDF this page shows, or -1
-	// for notebook pages and blank pages inserted into a PDF.
+	// 0-based backing PDF page, or -1 for notebook and inserted blank pages.
 	PDFPage int
 }
 
-// docContent is the subset of a reMarkable .content file the renderer needs.
 type docContent struct {
 	FileType    string // "notebook", "pdf", "epub" (empty on very old files)
 	Orientation string // "portrait" or "landscape"
 	Pages       []contentPage
 }
 
-// rawContent covers both layouts of the .content JSON:
-//   - formatVersion 2 (firmware 3.x): cPages.pages[] with id, idx (CRDT sort
-//     key), redir (backing PDF page) and an optional deleted marker.
-//   - formatVersion 1 / older: pages[] of ids plus redirectionPageMap[].
+// rawContent covers both .content layouts: v2 (fw 3.x) cPages.pages[] with
+// idx/redir/deleted, and v1 pages[] plus redirectionPageMap[].
 type rawContent struct {
 	FileType           string `json:"fileType"`
 	Orientation        string `json:"orientation"`
@@ -47,8 +42,7 @@ type rawContent struct {
 	} `json:"cPages"`
 }
 
-// UnmarshalJSON tolerates a "pages" field that is not a list of strings
-// (some writers emit objects there); such entries are ignored.
+// Some writers put objects in "pages"; those entries are ignored.
 func (r *rawContent) UnmarshalJSON(b []byte) error {
 	type alias rawContent
 	var a struct {
@@ -97,8 +91,7 @@ func parseContent(b []byte) (docContent, error) {
 			}
 			ks = append(ks, k)
 		}
-		// idx values are fractional-index strings that sort lexically into
-		// page order. If any entry lacks one, trust the list order instead.
+		// idx is a fractional index that sorts lexically; without it, trust list order.
 		allKeyed := true
 		for _, k := range ks {
 			if k.key == "" {

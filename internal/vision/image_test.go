@@ -38,7 +38,6 @@ func TestLoadImageJPEGPassThrough(t *testing.T) {
 }
 
 func TestLoadImageDownscalesAndFlattens(t *testing.T) {
-	// A tablet-shaped render with a transparent background.
 	p := writePNG(t, t.TempDir(), "page.png", 1404, 1872, color.NRGBA{0, 0, 0, 0})
 	img, err := LoadImage(p, 936, 1<<22)
 	if err != nil {
@@ -58,7 +57,6 @@ func TestLoadImageDownscalesAndFlattens(t *testing.T) {
 
 func TestDownscaleAverages(t *testing.T) {
 	src := image.NewRGBA(image.Rect(0, 0, 4, 2))
-	// left 2x2 black, right 2x2 white
 	for y := 0; y < 2; y++ {
 		for x := 0; x < 4; x++ {
 			c := color.RGBA{0, 0, 0, 255}

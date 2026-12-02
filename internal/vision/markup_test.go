@@ -7,8 +7,7 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/core"
 )
 
-// The markup read gets the rev sheet's printed text (saved in the rev
-// record) and is told what each page of the multi-page sheet is for.
+// The markup read gets the rev sheet's printed text and what each page is for.
 func TestMarkupInstructionPrintedSheet(t *testing.T) {
 	pages := []core.Page{{Index: 0, DocName: "plate rev B"}, {Index: 3, DocName: "plate rev B"}}
 	prev := core.SketchResult{PartName: "plate", Summary: "A plate.", Build123d: "print(1)",

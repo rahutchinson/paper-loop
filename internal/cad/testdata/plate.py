@@ -1,7 +1,4 @@
-"""Known-good fixture: 40 x 22 x 5 mm plate with two M3 clearance holes.
-
-Writes $OUT_DIR/plate.step and $OUT_DIR/plate.svg (isometric hidden-line view).
-"""
+"""Known-good fixture: 40 x 22 x 5 mm plate with two M3 holes."""
 import os
 
 from build123d import (

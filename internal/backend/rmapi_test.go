@@ -14,7 +14,6 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/core"
 )
 
-// call is one recorded rmapi invocation.
 type call struct {
 	Dir  string
 	Env  []string
@@ -24,8 +23,7 @@ type call struct {
 
 func (c call) argLine() string { return strings.Join(c.Args, " ") }
 
-// fakeRunner answers rmapi invocations from a handler keyed on the argument
-// line. Outputs mirror what ddvk/rmapi prints (see testdata/).
+// fakeRunner outputs mirror what ddvk/rmapi prints (see testdata/).
 type fakeRunner struct {
 	mu      sync.Mutex
 	calls   []call
@@ -43,7 +41,6 @@ func (f *fakeRunner) Run(ctx context.Context, dir string, env []string, name str
 
 var errExit1 = errors.New("exit status 1")
 
-// rmapiErr is how rmapi reports a failed command: log.Error to stderr, exit 1.
 func rmapiErr(msg string) (string, string, error) {
 	return "", "ERROR: 2026/11/23 10:00:00 main.go:93: Error:  " + msg + "\n", errExit1
 }
@@ -97,9 +94,8 @@ func TestRMAPIListParsesJSONAndFiltersFolders(t *testing.T) {
 	}
 }
 
-// The morning paper is uploaded with modifiedClient at exactly 12:00:00Z.
-// That is a precise time, not a coarse one: treating it as coarse had every
-// Daily re-downloaded every pass until the cloud returned 401s and stalled.
+// A modifiedClient of exactly 12:00:00Z is precise, not coarse; treating it as coarse
+// re-downloaded docs every pass until the cloud returned 401s.
 func TestRMAPIListWholeMinuteJSONTimeIsNotCoarse(t *testing.T) {
 	ls := `[{"id":"968c8176-bf34-4c47-b065-2f9acbdc1a7a","name":"Daily 2026-11-28","type":"DocumentType","modifiedClient":"2026-11-28T12:00:00Z"}]`
 	fr := &fakeRunner{handler: func(c call) (string, string, error) { return ls, "", nil }}
@@ -213,7 +209,6 @@ func TestRMAPIStat(t *testing.T) {
 	}
 }
 
-// writeRmdoc creates a minimal .rmdoc like rmapi's FetchDocument does.
 func writeRmdoc(t *testing.T, p, id, fileType string) {
 	t.Helper()
 	f, err := os.Create(p)
@@ -268,7 +263,6 @@ func TestRMAPIDownloadByID(t *testing.T) {
 	if k, err := DetectKind(got); err != nil || k != KindNotebook {
 		t.Errorf("kind %q %v", k, err)
 	}
-	// A second download lands in a fresh directory.
 	got2, err := r.Download(context.Background(), core.Doc{ID: id, Name: "Inbox Notes", Folder: "/Inbox"}, dest)
 	if err != nil || filepath.Dir(got2) == filepath.Dir(got) {
 		t.Errorf("second download %q %v", got2, err)
@@ -423,7 +417,6 @@ func TestDirArg(t *testing.T) {
 	}
 }
 
-// TestExecRunner runs a real process (sh) to cover the os/exec layer.
 func TestExecRunner(t *testing.T) {
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("no /bin/sh")

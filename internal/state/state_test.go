@@ -42,7 +42,7 @@ func TestFilePersistsAcrossOpen(t *testing.T) {
 	if fi.Mode().Perm() != 0o600 {
 		t.Errorf("perm = %v", fi.Mode().Perm())
 	}
-	// No temp files left behind (the .lock sidecar is expected).
+	// The .lock sidecar is expected.
 	ents, _ := os.ReadDir(filepath.Dir(p))
 	for _, e := range ents {
 		if e.Name() != "state.json" && e.Name() != "state.json.lock" {
@@ -153,8 +153,7 @@ func TestKeys(t *testing.T) {
 	}
 }
 
-// Two processes (here: two File values) on one state file must not erase
-// each other's keys: watch + the morning oneshot share the file.
+// Two File values on one path (watch + a CLI sync) must not erase each other's keys.
 func TestFileTwoWritersMerge(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "state.json")
 	a, _ := Open(p)

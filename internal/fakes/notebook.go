@@ -8,14 +8,12 @@ import (
 	"path/filepath"
 )
 
-// Stroke fixtures: v6 .rm pages written by scripts/make_rm_fixture.py
-// (rmscene's own writer, not downloaded data).
+// v6 .rm pages written by scripts/make_rm_fixture.py.
 //
 //go:embed rm/*.rm
 var rmFiles embed.FS
 
-// RM returns the bytes of a stroke fixture: "checkbox", "line", "highlight" or
-// "empty" (a valid page with no strokes).
+// RM: "checkbox", "line", "highlight" or "empty".
 func RM(name string) []byte {
 	b, err := rmFiles.ReadFile("rm/" + name + ".rm")
 	if err != nil {
@@ -24,21 +22,13 @@ func RM(name string) []byte {
 	return b
 }
 
-// NotebookPage is one page of a fake notebook. RM nil means a blank page.
+// NotebookPage: RM nil means a blank page.
 type NotebookPage struct {
 	ID string
 	RM []byte
 }
 
-// WriteNotebook writes an unpacked reMarkable document the way the local
-// backend and the renderer expect it:
-//
-//	<dir>/<name>/<docID>.content   (formatVersion 2, cPages)
-//	<dir>/<name>/<docID>.metadata
-//	<dir>/<name>/<docID>/<pageID>.rm
-//	<dir>/<name>/<docID>.pdf       (when pdf != nil: an annotated PDF)
-//
-// It returns the document directory.
+// WriteNotebook writes an unpacked document (.content, .metadata, <docID>/<page>.rm, optional .pdf).
 func WriteNotebook(dir, name, docID string, pages []NotebookPage, pdf []byte) (string, error) {
 	doc := filepath.Join(dir, name)
 	if err := os.MkdirAll(filepath.Join(doc, docID), 0o755); err != nil {
@@ -81,8 +71,6 @@ func WriteNotebook(dir, name, docID string, pages []NotebookPage, pdf []byte) (s
 	return doc, nil
 }
 
-// SetPage writes (or replaces) one page's strokes in a notebook made by
-// WriteNotebook, as an edit on the tablet would.
 func SetPage(docDir, docID, pageID string, rm []byte) error {
 	return os.WriteFile(filepath.Join(docDir, docID, pageID+".rm"), rm, 0o644)
 }

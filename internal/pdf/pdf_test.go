@@ -187,10 +187,8 @@ func TestSketchSheetNoQuestionsManyQuestions(t *testing.T) {
 	}
 }
 
-// A long summary and 8 questions: every question and the whole summary are
-// printed (none dropped), page 1 keeps the FINAL box, the views page and the
-// notes/redesign page are there, and every page has its footer.
-// PAPERLOOP_SHEET_OUT=<file.pdf> keeps the PDF for a look.
+// Nothing is dropped from a long summary and 8 questions, and every page has a
+// footer. PAPERLOOP_SHEET_OUT=<file.pdf> keeps the PDF.
 func TestSketchSheetMultiPage(t *testing.T) {
 	var qs []string
 	for i := 1; i <= 8; i++ {
@@ -240,7 +238,6 @@ func TestSketchSheetMultiPage(t *testing.T) {
 	}
 }
 
-// With poppler installed, check the PDFs really open and the text extracts.
 func TestPopplerReadsOutput(t *testing.T) {
 	if _, err := exec.LookPath("pdftotext"); err != nil {
 		t.Skip("pdftotext not installed")
