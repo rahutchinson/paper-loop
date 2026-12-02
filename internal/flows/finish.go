@@ -37,17 +37,17 @@ func (f *Flows) finishPart(ctx context.Context, base string, finalDoc core.Doc, 
 		return final(fmt.Errorf("backend %s cannot move documents, so the part cannot be filed", f.d.Backend.Name()))
 	}
 	model := CleanName(base)
-	outDir := filepath.Join(f.d.WorkDir, "sketch", "out")
+	finishedDir := f.finishedDir()
 
 	// 1. Server files: <FinishedDir>/<model>/ + Revisions/rev X/.
 	var finalFiles []string
-	if f.d.FinishedDir != "" {
-		files, err := f.fileRevisions(outDir, model, finalRev)
+	if finishedDir != "" {
+		files, err := f.fileRevisions(f.readDirs(), finishedDir, model, finalRev, !f.d.DryRun)
 		if err != nil {
 			return fmt.Errorf("filing CAD files: %w", err)
 		}
 		finalFiles = files
-		sum.act("filed CAD files in %s", filepath.Join(f.d.FinishedDir, model))
+		sum.act("filed CAD files in %s", filepath.Join(finishedDir, model))
 	}
 
 	// 2. Tablet.
@@ -78,8 +78,8 @@ func (f *Flows) finishPart(ctx context.Context, base string, finalDoc core.Doc, 
 
 	// 3. Tell the integration.
 	body := fmt.Sprintf("Marked **final** on the tablet: rev %s.\n\n- Tablet: `%s/` (final drawing), earlier revs and the sketch in `Revisions/`\n", finalRev, dest)
-	if f.d.FinishedDir != "" {
-		body += fmt.Sprintf("- Files: `%s/` (final STEP, STL, view, script), each earlier rev in `Revisions/rev X/`\n", filepath.Join(f.d.FinishedDir, model))
+	if finishedDir != "" {
+		body += fmt.Sprintf("- Files: `%s/` (final STEP, STL, view, script), each earlier rev in `Revisions/rev X/`\n", filepath.Join(finishedDir, model))
 	}
 	if q := strings.TrimSpace(sr.Questions); q != "" {
 		body += "\n**Other markup on the final sheet (not applied):**\n" + q + "\n"
@@ -102,22 +102,27 @@ func (f *Flows) finishPart(ctx context.Context, base string, finalDoc core.Doc, 
 	return nil
 }
 
-// fileRevisions moves every rev of model out of outDir: the final rev's files
-// into <FinishedDir>/<model>/, the others into <FinishedDir>/<model>/Revisions/rev X/.
-// A rev's files are "<model> rev X.{pdf,json}" plus "<part>_rev_X.{step,stl,png,py}",
-// with <part> from that rev's JSON record. Already-moved files are skipped, so a
-// retried pass picks up where it stopped. Returns the final rev's file paths.
-func (f *Flows) fileRevisions(outDir, model, finalRev string) ([]string, error) {
-	root := filepath.Join(f.d.FinishedDir, model)
-	sheets, _ := filepath.Glob(filepath.Join(outDir, globEscape(model)+" rev *.json"))
-	sheetPDFs, _ := filepath.Glob(filepath.Join(outDir, globEscape(model)+" rev *.pdf"))
-	revSet := map[string]bool{}
-	for _, p := range append(sheets, sheetPDFs...) {
-		if m := revName.FindStringSubmatch(strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))); m != nil && m[1] == model {
-			revSet[m[2]] = true
+// fileRevisions files every rev of model found in srcDirs: the final rev's
+// files into <finishedDir>/<model>/, the others into
+// <finishedDir>/<model>/Revisions/rev X/. A rev's files are
+// "<model> rev X.{pdf,json,step,stl,png,py}"; revs made before files were
+// named after the drawing have "<part>_rev_X.*" instead, with <part> from
+// that rev's JSON record. With move the files are moved (a real finish);
+// without it they are copied (a dry run). Already-filed files are skipped,
+// so a retried pass picks up where it stopped. Returns the final rev's file
+// paths.
+func (f *Flows) fileRevisions(srcDirs []string, finishedDir, model, finalRev string, move bool) ([]string, error) {
+	root := filepath.Join(finishedDir, model)
+	revSet := map[string]bool{finalRev: true}
+	for _, dir := range srcDirs {
+		sheets, _ := filepath.Glob(filepath.Join(dir, globEscape(model)+" rev *.json"))
+		sheetPDFs, _ := filepath.Glob(filepath.Join(dir, globEscape(model)+" rev *.pdf"))
+		for _, p := range append(sheets, sheetPDFs...) {
+			if m := revName.FindStringSubmatch(strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))); m != nil && m[1] == model {
+				revSet[m[2]] = true
+			}
 		}
 	}
-	revSet[finalRev] = true
 	var revList []string
 	for r := range revSet {
 		revList = append(revList, r)
@@ -134,31 +139,41 @@ func (f *Flows) fileRevisions(outDir, model, finalRev string) ([]string, error) 
 			return nil, err
 		}
 		sheet := fmt.Sprintf("%s rev %s", model, rev)
-		names := []string{sheet + ".pdf", sheet + ".json"}
-		// The part name comes from the rev's record: still in outDir, or
-		// already filed in dst by an earlier, interrupted pass.
-		part := ""
-		for _, dir := range []string{outDir, dst} {
+		var names []string
+		for _, ext := range []string{".pdf", ".json", ".step", ".stl", ".png", ".py"} {
+			names = append(names, sheet+ext)
+		}
+		// Older revs: the part name comes from the rev's record, still in
+		// a source dir or already filed in dst by an earlier, interrupted pass.
+		for _, dir := range append(append([]string{}, srcDirs...), dst) {
 			if b, err := os.ReadFile(filepath.Join(dir, sheet+".json")); err == nil {
 				var sr core.SketchResult
 				if json.Unmarshal(b, &sr) == nil && sr.PartName != "" {
-					part = sr.PartName
+					stem := cad.SafeName(sr.PartName) + "_rev_" + rev
+					for _, ext := range []string{".step", ".stl", ".png", ".py"} {
+						names = append(names, stem+ext)
+					}
 					break
 				}
 			}
 		}
-		if part != "" {
-			stem := cad.SafeName(part) + "_rev_" + rev
-			for _, ext := range []string{".step", ".stl", ".png", ".py"} {
-				names = append(names, stem+ext)
-			}
-		}
 		for _, n := range names {
-			src, to := filepath.Join(outDir, n), filepath.Join(dst, n)
-			if _, err := os.Stat(src); err == nil {
-				if err := moveFile(src, to); err != nil {
+			to := filepath.Join(dst, n)
+			for _, dir := range srcDirs {
+				src := filepath.Join(dir, n)
+				if _, err := os.Stat(src); err != nil {
+					continue
+				}
+				var err error
+				if move {
+					err = moveFile(src, to)
+				} else {
+					err = copyFile(src, to)
+				}
+				if err != nil {
 					return nil, err
 				}
+				break
 			}
 			if rev == finalRev {
 				if _, err := os.Stat(to); err == nil {

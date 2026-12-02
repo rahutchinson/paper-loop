@@ -25,7 +25,9 @@ import (
 	"strings"
 	"time"
 
+	paperloop "github.com/rahutchinson/paper-loop"
 	"github.com/rahutchinson/paper-loop/internal/core"
+	"github.com/rahutchinson/paper-loop/internal/state"
 )
 
 // Pinned Python dependencies for scripts/render_rm.py.
@@ -75,7 +77,7 @@ func (r *Renderer) fill() {
 		r.Python = DefaultPython()
 	}
 	if r.Script == "" {
-		r.Script, _ = FindScript(ScriptName)
+		r.Script, _ = ScriptPath()
 	}
 	if r.Pdftoppm == "" {
 		r.Pdftoppm = "pdftoppm"
@@ -144,6 +146,36 @@ func FindScript(name string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("render: %s not found (set PAPERLOOP_SCRIPTS)", name)
+}
+
+// ScriptPath returns render_rm.py: a copy on disk found by FindScript (so a
+// checkout or $PAPERLOOP_SCRIPTS can override it), or else the copy built
+// into the binary, written to the user cache dir.
+func ScriptPath() (string, error) {
+	if p, err := FindScript(ScriptName); err == nil {
+		return p, nil
+	}
+	return writeEmbedded(ScriptName, paperloop.RenderScript)
+}
+
+// writeEmbedded writes b to <cache>/paperloop/scripts/name unless an
+// identical copy is already there, and returns its path.
+func writeEmbedded(name string, b []byte) (string, error) {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		dir = os.TempDir()
+	}
+	p := filepath.Join(dir, "paperloop", "scripts", name)
+	if cur, err := os.ReadFile(p); err == nil && bytes.Equal(cur, b) {
+		return p, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return "", fmt.Errorf("render: writing built-in %s: %w", name, err)
+	}
+	if err := state.WriteFileAtomic(p, b, 0o644); err != nil {
+		return "", fmt.Errorf("render: writing built-in %s: %w", name, err)
+	}
+	return p, nil
 }
 
 // PageError is one page that failed to render.

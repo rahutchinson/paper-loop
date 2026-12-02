@@ -9,3 +9,9 @@ import _ "embed"
 //
 //go:embed paperloop.example.toml
 var ExampleConfig []byte
+
+// RenderScript is scripts/render_rm.py, so a binary built with `go build` or
+// `go install` works without the scripts/ folder beside it.
+//
+//go:embed scripts/render_rm.py
+var RenderScript []byte

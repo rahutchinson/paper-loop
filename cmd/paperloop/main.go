@@ -42,6 +42,7 @@ commands:
                                           what is tracked on the tablet and whether it will be downloaded
   doctor                                  check tools, auth and reachability; print fixes
   selftest [--keep] [--only a,b]          run the loop end to end against fakes (no network)
+  version                                 print the version (include it when you report a bug)
 
 global flags (accepted anywhere on the line):
   --config FILE   config file (default: $PAPERLOOP_CONFIG, ./paperloop.toml, ~/.config/paperloop/paperloop.toml)
@@ -109,6 +110,10 @@ func run(ctx context.Context, argv []string, stdout, stderr io.Writer) int {
 		if len(args) == 0 {
 			return 2
 		}
+		return 0
+	}
+	if args[0] == "version" || args[0] == "--version" || args[0] == "-version" {
+		fmt.Fprintln(stdout, "paperloop", versionString())
 		return 0
 	}
 	cmd, args := args[0], args[1:]

@@ -49,10 +49,13 @@ jobs:
           context: .
           load: true
           tags: paperloop:ci
+          build-args: VERSION=${{ steps.ref.outputs.version }}
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,scope=${{ matrix.arch }},mode=max
       - name: Self-test in the image
-        run: docker run --rm paperloop:ci paperloop selftest
+        run: |
+          docker run --rm paperloop:ci paperloop version
+          docker run --rm paperloop:ci paperloop selftest
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -64,6 +67,7 @@ jobs:
           context: .
           push: true
           provenance: false
+          build-args: VERSION=${{ steps.ref.outputs.version }}
           tags: ${{ steps.ref.outputs.image }}:${{ steps.ref.outputs.version }}-${{ matrix.arch }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}

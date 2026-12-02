@@ -63,6 +63,12 @@ func (b *DryBackend) Upload(_ context.Context, local, folder string) error {
 	return nil
 }
 
+// Move prints the move a real run would make; nothing on the tablet changes.
+func (b *DryBackend) Move(_ context.Context, doc core.Doc, folder string) error {
+	fmt.Fprintf(b.Out, "[dry-run] move %q to %s (not moved)\n", doc.Name, folder)
+	return nil
+}
+
 // OverlayState reads Base but writes only to memory, so a dry run sees what
 // was processed before without recording anything.
 type OverlayState struct {

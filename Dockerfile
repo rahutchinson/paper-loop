@@ -10,11 +10,13 @@ ARG GO_VERSION=1.27
 ARG UV_VERSION=0.13.10
 
 FROM golang:${GO_VERSION}-trixie AS build
+# Printed by `paperloop version`; CI passes the tag (or branch) name.
+ARG VERSION=""
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/paperloop ./cmd/paperloop
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/paperloop ./cmd/paperloop
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 

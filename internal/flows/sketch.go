@@ -113,7 +113,7 @@ func (f *Flows) sketchDoc(ctx context.Context, scope, base string, doc core.Doc,
 	// Claude's reading is cached per page set, so a CAD failure on our side
 	// (uv missing, warm-up, restart) is retried without paying Claude again.
 	cache := f.cachePath(scope, doc.ID, inked)
-	outDir := filepath.Join(f.d.WorkDir, "sketch", "out")
+	outDir := f.outDir()
 	var sr core.SketchResult
 	if f.cacheGet(cache, &sr) && sr.Build123d != "" {
 		f.logf("paperloop: sketch %q: reusing Claude's reading from the failed attempt", doc.Name)
@@ -123,7 +123,7 @@ func (f *Flows) sketchDoc(ctx context.Context, scope, base string, doc core.Doc,
 			return final(errors.New("this Claude client cannot revise from markup"))
 		}
 		m := revName.FindStringSubmatch(doc.Name)
-		prev, err := loadRevRecord(outDir, doc.Name, m[2])
+		prev, err := loadRevRecord(f.readDirs(), doc.Name, m[2])
 		if err != nil {
 			return final(err)
 		}
@@ -228,8 +228,11 @@ func (f *Flows) sketchDoc(ctx context.Context, scope, base string, doc core.Doc,
 	markPages()
 	os.Remove(cache)
 
-	// Attachments under friendly names: STEP, STL (for the slicer), view, the generated script.
-	stem := cad.SafeName(sr.PartName) + "_rev_" + rev
+	// Attachments share the drawing's name ("<name> rev X.step", ...): the
+	// notebook name is unique on the tablet, so two parts never overwrite
+	// each other's files, and the files are found under the name the
+	// designer gave the part.
+	stem := sheetName
 	var files []string
 	for _, a := range [][2]string{{res.STEP, ".step"}, {res.STL, ".stl"}, {res.PNG, ".png"}, {res.Script, ".py"}} {
 		if a[0] == "" {
@@ -311,18 +314,32 @@ func saveRevRecord(outDir, sheetName string, sr core.SketchResult) error {
 	return state.WriteFileAtomic(filepath.Join(outDir, sheetName+".json"), b, 0o644)
 }
 
-// loadRevRecord finds what produced the drawing revName ("<base> rev X"):
-// the JSON record, or for revs made before records existed, the single
-// "*_rev_X.py" script in outDir.
-func loadRevRecord(outDir, docName, rev string) (core.SketchResult, error) {
+// loadRevRecord finds what produced the drawing docName ("<base> rev X"),
+// looking in each of dirs in turn: the JSON record, or for revs made before
+// records existed, the rev's script ("<base> rev X.py", or the single
+// "*_rev_X.py" from before files were named after the drawing).
+func loadRevRecord(dirs []string, docName, rev string) (core.SketchResult, error) {
 	var sr core.SketchResult
-	if b, err := os.ReadFile(filepath.Join(outDir, CleanName(docName)+".json")); err == nil {
-		if err := json.Unmarshal(b, &sr); err != nil {
-			return sr, fmt.Errorf("rev record for %q: %w", docName, err)
+	sheet := CleanName(docName)
+	for _, dir := range dirs {
+		if b, err := os.ReadFile(filepath.Join(dir, sheet+".json")); err == nil {
+			if err := json.Unmarshal(b, &sr); err != nil {
+				return sr, fmt.Errorf("rev record for %q: %w", docName, err)
+			}
+			return sr, nil
 		}
-		return sr, nil
 	}
-	matches, _ := filepath.Glob(filepath.Join(outDir, "*_rev_"+rev+".py"))
+	for _, dir := range dirs {
+		if b, err := os.ReadFile(filepath.Join(dir, sheet+".py")); err == nil {
+			sr.Build123d = string(b)
+			return sr, nil
+		}
+	}
+	var matches []string
+	for _, dir := range dirs {
+		m, _ := filepath.Glob(filepath.Join(dir, "*_rev_"+rev+".py"))
+		matches = append(matches, m...)
+	}
 	if len(matches) != 1 {
 		return sr, fmt.Errorf("no saved script for %q, so its markup can't be applied (found %d candidate scripts); "+
 			"edit the original sketch notebook instead", docName, len(matches))

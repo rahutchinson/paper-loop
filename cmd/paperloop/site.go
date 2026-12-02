@@ -229,6 +229,7 @@ func (s *site) status(rw http.ResponseWriter, r *http.Request) {
 		"timezone":     now.Location().String(),
 		"folder":       core.FolderSketches,
 		"finished_dir": cfg.CAD.FinishedDir,
+		"version":      versionString(),
 	}
 	if berr != nil {
 		out["error"] = berr.Error()

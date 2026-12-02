@@ -352,7 +352,7 @@ func TestSketchMarkupOnNewestRevMakesNextRev(t *testing.T) {
 		t.Fatalf("rev B not uploaded: %v", err)
 	}
 	// The markup read got rev A's printed sheet (all its pages) via the record.
-	recA, err := loadRevRecord(filepath.Join(r.deps.WorkDir, "sketch", "out"), "Bracket rev A", "A")
+	recA, err := loadRevRecord([]string{filepath.Join(r.deps.WorkDir, "sketch", "out")}, "Bracket rev A", "A")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,16 +382,22 @@ func TestSketchMarkupOnNewestRevMakesNextRev(t *testing.T) {
 
 func TestLoadRevRecordFallsBackToSingleScript(t *testing.T) {
 	out := t.TempDir()
-	if _, err := loadRevRecord(out, "Plate rev A", "A"); err == nil {
+	dirs := []string{out}
+	if _, err := loadRevRecord(dirs, "Plate rev A", "A"); err == nil {
 		t.Fatal("want an error with no record and no script")
 	}
 	os.WriteFile(filepath.Join(out, "plate_rev_A.py"), []byte("print(1)"), 0o644)
-	sr, err := loadRevRecord(out, "Plate rev A", "A")
+	sr, err := loadRevRecord(dirs, "Plate rev A", "A")
 	if err != nil || sr.PartName != "plate" || sr.Build123d != "print(1)" {
 		t.Fatalf("fallback = %+v, %v", sr, err)
 	}
+	// A script named after the drawing beats the old "*_rev_X.py" guess.
+	os.WriteFile(filepath.Join(out, "Plate rev A.py"), []byte("print(2)"), 0o644)
+	if sr, _ := loadRevRecord(dirs, "Plate rev A", "A"); sr.Build123d != "print(2)" {
+		t.Fatalf("drawing-named script not preferred: %+v", sr)
+	}
 	saveRevRecord(out, "Plate rev A", core.SketchResult{PartName: "plate_v2", Build123d: "x"})
-	if sr, _ := loadRevRecord(out, "Plate rev A", "A"); sr.PartName != "plate_v2" {
+	if sr, _ := loadRevRecord(dirs, "Plate rev A", "A"); sr.PartName != "plate_v2" {
 		t.Fatalf("record not preferred: %+v", sr)
 	}
 }
@@ -456,10 +462,10 @@ func TestSketchFinalFilesThePart(t *testing.T) {
 			t.Errorf("missing %s: %v", p, err)
 		}
 	}
-	stls, _ := filepath.Glob(filepath.Join(finished, "Bracket", "*_rev_B.stl"))
-	stlsA, _ := filepath.Glob(filepath.Join(finished, "Bracket", "Revisions", "rev A", "*_rev_A.stl"))
-	if len(stls) != 1 || len(stlsA) != 1 {
-		t.Fatalf("STLs final=%v revA=%v", stls, stlsA)
+	for _, p := range []string{"Bracket/Bracket rev B.stl", "Bracket/Revisions/rev A/Bracket rev A.stl"} {
+		if _, err := os.Stat(filepath.Join(finished, p)); err != nil {
+			t.Errorf("missing %s: %v", p, err)
+		}
 	}
 	if left, _ := filepath.Glob(filepath.Join(r.root, "work", "sketch", "out", "*")); len(left) != 0 {
 		t.Fatalf("work dir not emptied: %v", left)
@@ -483,6 +489,100 @@ func TestSketchFinalFilesThePart(t *testing.T) {
 	must(t)(r.f.Sketch(context.Background()))
 	if len(r.stub.Calls()) != n {
 		t.Fatal("finished part reached Claude again")
+	}
+}
+
+// Two parts whose scripts Claude gives the same part_name keep separate
+// files: they are named after the drawing, not the part_name.
+func TestSamePartNameDoesNotShareFiles(t *testing.T) {
+	r := newRig(t)
+	r.notebook("Sketches", "Left bracket", "l1", []fakes.NotebookPage{{ID: "a", RM: fakes.RM("line")}}, nil)
+	r.notebook("Sketches", "Right bracket", "r1", []fakes.NotebookPage{{ID: "a", RM: fakes.RM("line")}}, nil)
+	must(t)(r.f.Sketch(context.Background()))
+	out := filepath.Join(r.root, "work", "sketch", "out")
+	for _, n := range []string{"Left bracket rev A", "Right bracket rev A"} {
+		for _, ext := range []string{".step", ".stl", ".png", ".py", ".pdf", ".json"} {
+			if _, err := os.Stat(filepath.Join(out, n+ext)); err != nil {
+				t.Errorf("missing %s%s: %v", n, ext, err)
+			}
+		}
+	}
+	for _, p := range r.integ.PostsOfKind("ready") {
+		base := strings.TrimSuffix(p.Title, " ready")
+		for _, f := range p.Files {
+			if !strings.HasPrefix(f.Name, base+".") {
+				t.Errorf("%q carries %q", p.Title, f.Name)
+			}
+		}
+	}
+}
+
+// A dry run writes to its own folder and, on a FINAL tick, files copies
+// there: the real revs stay where they are for the real run.
+func TestDryRunFinalLeavesRealFilesAlone(t *testing.T) {
+	r := newRig(t)
+	finished := filepath.Join(r.root, "finished")
+	r.rebuild(func(d *Deps) { d.FinishedDir = finished })
+	r.notebook("Sketches", "Bracket", "s1", []fakes.NotebookPage{{ID: "a", RM: fakes.RM("line")}}, nil)
+	must(t)(r.f.Sketch(context.Background())) // real rev A
+	out := filepath.Join(r.root, "work", "sketch", "out")
+	before, _ := filepath.Glob(filepath.Join(out, "*"))
+
+	sk := r.folder("Sketches")
+	revA := filepath.Join(sk, "Bracket rev A.pdf")
+	sheet, _ := os.ReadFile(revA)
+	os.Remove(revA)
+	dir := r.notebook("Sketches", "Bracket rev A", "ra", []fakes.NotebookPage{{ID: "p0", RM: fakes.RM("checkbox")}}, sheet)
+	touch(t, dir, time.Minute)
+	fin := vision.CannedSketch()
+	fin.Final = true
+	r.stub.Sketch = &fin
+	var printed bytes.Buffer
+	r.rebuild(func(d *Deps) {
+		d.FinishedDir = finished
+		d.DryRun = true
+		d.Backend = &DryBackend{Real: r.be, Dir: filepath.Join(r.root, "work", "dry-run"), Out: &printed}
+		d.State = &OverlayState{Base: r.st}
+		d.Integration = &DryIntegration{Out: &printed}
+	})
+	must(t)(r.f.Sketch(context.Background()))
+
+	after, _ := filepath.Glob(filepath.Join(out, "*"))
+	if strings.Join(before, ",") != strings.Join(after, ",") {
+		t.Fatalf("dry run changed the real out dir:\nbefore %v\nafter  %v", before, after)
+	}
+	if _, err := os.Stat(finished); err == nil {
+		t.Fatal("dry run wrote to the real finished dir")
+	}
+	if _, err := os.Stat(filepath.Join(r.root, "work", "dry-run", "finished", "Bracket", "Bracket rev A.step")); err != nil {
+		t.Fatalf("dry-run copy not filed: %v", err)
+	}
+	if !strings.Contains(printed.String(), `[dry-run] move "Bracket rev A" to /Sketches/Finished/Bracket`) {
+		t.Fatalf("move not printed:\n%s", printed.String())
+	}
+	if docs, _ := r.be.List(context.Background(), "/Sketches"); len(docs) != 2 {
+		t.Fatalf("dry run moved tablet docs: %+v", docs)
+	}
+}
+
+// Revs made before files were named after the drawing ("<part>_rev_X.*")
+// are still filed when the part is finished.
+func TestFileRevisionsLegacyNames(t *testing.T) {
+	r := newRig(t)
+	out, fin := t.TempDir(), t.TempDir()
+	saveRevRecord(out, "Plate rev A", core.SketchResult{PartName: "plate"})
+	for _, n := range []string{"Plate rev A.pdf", "plate_rev_A.step", "plate_rev_A.stl", "other_rev_A.step"} {
+		os.WriteFile(filepath.Join(out, n), []byte("x"), 0o644)
+	}
+	files, err := r.f.fileRevisions([]string{out}, fin, "Plate", "A", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 4 {
+		t.Fatalf("final files = %v", files)
+	}
+	if _, err := os.Stat(filepath.Join(out, "other_rev_A.step")); err != nil {
+		t.Fatal("another part's file was filed")
 	}
 }
 

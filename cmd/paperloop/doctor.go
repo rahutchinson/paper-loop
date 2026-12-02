@@ -51,6 +51,7 @@ func defaultDoctorEnv() doctorEnv {
 
 func cmdDoctor(ctx context.Context, cfg config.Config, args []string, stdout, _ io.Writer) int {
 	checks := doctor(ctx, cfg, defaultDoctorEnv())
+	fmt.Fprintf(stdout, "paperloop %s\n\n", versionString())
 	return printChecks(stdout, checks)
 }
 
@@ -137,8 +138,8 @@ func doctor(ctx context.Context, cfg config.Config, env doctorEnv) []check {
 	} else {
 		add("pdftoppm", "ok", p, "")
 	}
-	if s, err := render.FindScript(render.ScriptName); err != nil {
-		add("render script", "FAIL", err.Error(), "keep scripts/ next to the binary or set PAPERLOOP_SCRIPTS=/path/to/scripts")
+	if s, err := render.ScriptPath(); err != nil {
+		add("render script", "FAIL", err.Error(), "set PAPERLOOP_SCRIPTS=/path/to/scripts (the folder holding render_rm.py)")
 	} else {
 		add("render script", "ok", s, "")
 	}

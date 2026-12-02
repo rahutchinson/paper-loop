@@ -191,7 +191,7 @@ async function loadStatus() {
   let s;
   try { s = await api("/api/status"); } catch (e) { banner(`Cannot reach paper-loop: ${e.message}`); return; }
   readOnly = s.read_only;
-  $("#sub").textContent = s.dry_run ? "dry run" : (s.timezone || "");
+  $("#sub").textContent = [s.version && (/^\d/.test(s.version) ? "v" + s.version : s.version), s.dry_run ? "dry run" : s.timezone].filter(Boolean).join(" · ");
   banner(s.error ? `Sync is not running: ${s.error}` : "", s.error ? "bad" : "");
   $("#steps").innerHTML = `
     <li><strong>Sketch.</strong> Draw a part with its dimensions in a notebook in <span class="mono">${esc(s.folder)}</span> on the tablet. The notebook's name is the part's name.</li>

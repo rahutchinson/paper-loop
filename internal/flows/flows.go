@@ -50,7 +50,9 @@ type SketchReviser interface {
 // Integration and State are required; the rest have defaults.
 type Deps struct {
 	// DryRun keeps the run from leaving anything a later real run would
-	// act on: no cached results.
+	// act on: no cached results, rev files under WorkDir/dry-run/ instead
+	// of WorkDir/sketch/out/, and a FINAL tick files copies under
+	// WorkDir/dry-run/finished/ instead of moving the real files.
 	DryRun   bool
 	Backend  core.Backend
 	Renderer core.Renderer
@@ -515,6 +517,36 @@ func (f *Flows) flushAlerts(ctx context.Context) {
 // cacheDir holds Claude results keyed by the exact pages they read, so a
 // retry after a routing/CAD failure does not ask (and pay) Claude again,
 // and gets the same items back.
+// outDir is where each rev's drawing, record and CAD files are written.
+// A dry run writes to its own folder, so nothing it makes is mistaken for
+// a real rev later.
+func (f *Flows) outDir() string {
+	if f.d.DryRun {
+		return filepath.Join(f.d.WorkDir, "dry-run", "sketch", "out")
+	}
+	return f.realOutDir()
+}
+
+func (f *Flows) realOutDir() string { return filepath.Join(f.d.WorkDir, "sketch", "out") }
+
+// readDirs is where earlier revs are looked up: a dry run sees its own
+// output first, then the real revs.
+func (f *Flows) readDirs() []string {
+	if f.d.DryRun {
+		return []string{f.outDir(), f.realOutDir()}
+	}
+	return []string{f.realOutDir()}
+}
+
+// finishedDir is where finished parts are filed; a dry run files copies
+// under its own folder and leaves the real files where they are.
+func (f *Flows) finishedDir() string {
+	if f.d.DryRun && f.d.FinishedDir != "" {
+		return filepath.Join(f.d.WorkDir, "dry-run", "finished")
+	}
+	return f.d.FinishedDir
+}
+
 func (f *Flows) cacheDir() string { return filepath.Join(f.d.WorkDir, "cache") }
 
 func (f *Flows) cachePath(kind, docID string, pages []core.Page) string {

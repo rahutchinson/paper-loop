@@ -2,6 +2,7 @@ package render
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	paperloop "github.com/rahutchinson/paper-loop"
 	"github.com/rahutchinson/paper-loop/internal/core"
 )
 
@@ -339,11 +341,26 @@ func TestRenderScriptFailureAndMissingInputs(t *testing.T) {
 	if _, err := r.Render(context.Background(), txt, core.Doc{}, t.TempDir()); err == nil {
 		t.Fatal("want error for unsupported file")
 	}
-	r2 := &Renderer{Python: r.Python, Script: ""}
+}
+
+func TestScriptPathFallsBackToEmbedded(t *testing.T) {
 	t.Setenv("PAPERLOOP_SCRIPTS", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
 	t.Chdir(t.TempDir())
-	if _, err := r2.Render(context.Background(), dir, core.Doc{}, t.TempDir()); err == nil {
-		t.Fatal("want error when script cannot be found")
+	if _, err := FindScript(ScriptName); err == nil {
+		t.Skip("a scripts/ folder is beside the test binary")
+	}
+	p, err := ScriptPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(p)
+	if err != nil || !bytes.Equal(b, paperloop.RenderScript) || len(b) == 0 {
+		t.Fatalf("embedded copy at %s: %d bytes, %v", p, len(b), err)
+	}
+	if p2, _ := ScriptPath(); p2 != p {
+		t.Fatalf("second call = %s, want %s", p2, p)
 	}
 }
 

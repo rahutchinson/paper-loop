@@ -3,6 +3,10 @@
 Sketch a part by hand on a reMarkable tablet and get a CAD model back.
 Mark up the drawing it sends you and get the next revision.
 
+**Status: early.** It has made a few real parts for one person. It
+has a test suite and an offline self-test, but few people have used it.
+Expect rough edges, and please open an issue when you hit one.
+
 1. **Sketch.** Draw a part with its dimensions in a notebook in the
    `/Sketches` folder. The notebook's name is the part's name.
 2. **Get rev A.** paper-loop reads the sketch with Claude, writes a
@@ -51,10 +55,6 @@ redraw a shape for the next rev.
   <img src="docs/img/sheet-2.png" width="260" alt="Page 2: front, top, right and second isometric views">
   <img src="docs/img/sheet-5.png" width="260" alt="Last page: design notes and a dot-grid redesign box to draw on">
 </p>
-
-**Status: early.** It has made a few real parts for one person. It
-has a test suite and an offline self-test, but few people have used it.
-Expect rough edges, and please open an issue when you hit one.
 
 It is a single Go binary, `paperloop`. Two small Python helpers run through
 [uv](https://docs.astral.sh/uv/): rmscene to render `.rm` strokes and
@@ -106,6 +106,18 @@ stands in for the tablet, so you can try the loop before connecting one.
 Drop a photo or scan of a dimensioned sketch there (`bracket.jpg` or
 `.png`), click **Sync now**, and `bracket rev A.pdf` appears beside it.
 
+**No API key yet?** Try the loop with a stand-in for Claude that always
+draws the same small block. It reads your page, runs the CAD and draws the
+sheet, but records nothing and uploads nothing:
+
+```sh
+docker compose exec paperloop paperloop --dry-run sync
+```
+
+The sheet it would have uploaded lands in `data/cache/dry-run/Sketches/`.
+With a key, `--dry-run --real-claude` shows what Claude reads off your
+page, still without uploading or recording anything.
+
 - `data/` holds everything: config, state, the tablet stand-in,
   `cache/sketch/out/` (every rev's STEP, STL, PNG, script and sheet),
   `finished/` (parts you marked FINAL) and `events.jsonl`.
@@ -148,8 +160,12 @@ get a sync within seconds, run rmfakecloud instead: see
 | What | Where |
 |---|---|
 | Drawing sheet for each rev | on the tablet, `/Sketches/<name> rev X` |
-| STEP, STL, PNG, script for each rev | `<work.dir>/sketch/out/` (Docker: `data/cache/sketch/out/`), and attached to the `ready` event |
+| STEP, STL, PNG, script for each rev | `<work.dir>/sketch/out/<name> rev X.{step,stl,png,py}` (Docker: `data/cache/sketch/out/`), and attached to the `ready` event |
 | A part marked FINAL | `<cad.finished_dir>/<name>/` with earlier revs in `Revisions/`; on the tablet, `/Sketches/Finished/<name>/` |
+| Anything from `--dry-run` | `<work.dir>/dry-run/`, never mixed with the real revs |
+
+`<name>` is the notebook's name on the tablet, so every file of a rev
+shares the drawing's name: `Shelf bracket rev B.pdf`, `Shelf bracket rev B.step`, ...
 
 To have the files sent somewhere as they are made, point paper-loop at one
 small HTTP endpoint of your own, the [integration](docs/integration.md):
@@ -167,13 +183,16 @@ saves each rev's files into a folder.
 
 You need Go, [uv](https://docs.astral.sh/uv/), `pdftoppm` (poppler-utils)
 and, for a real tablet, [rmapi](https://github.com/ddvk/rmapi/releases).
+The Python helpers are built into the binary, so it runs from anywhere.
 
 ```sh
-go build -o paperloop ./cmd/paperloop
-./paperloop selftest           # the whole loop end to end, no key or tablet needed
-./paperloop doctor             # what is missing on this machine, with fixes
-./paperloop watch              # settings site on http://127.0.0.1:8793/ + sync loop
+go install github.com/rahutchinson/paper-loop/cmd/paperloop@latest
+paperloop selftest             # the whole loop end to end, no key or tablet needed
+paperloop doctor               # what is missing on this machine, with fixes
+paperloop watch                # settings site on http://127.0.0.1:8793/ + sync loop
 ```
+
+From a checkout, `go build -o paperloop ./cmd/paperloop` does the same.
 
 Config is one file, `~/.config/paperloop/paperloop.toml` (or
 `$PAPERLOOP_CONFIG`); [`paperloop.example.toml`](paperloop.example.toml)
@@ -194,6 +213,7 @@ paperloop doctor
 paperloop selftest [--only STEP] [--keep]
 paperloop --dry-run sync                # stub Claude; print events + uploads; record nothing
 paperloop --dry-run --real-claude sync  # the real Claude reads the pages; still nothing is uploaded or recorded
+paperloop version                       # include it when you open an issue
 ```
 
 `watch` serves, on `server.listen`: the settings site (`/`), `POST
@@ -217,36 +237,6 @@ paperloop --dry-run --real-claude sync  # the real Claude reads the pages; still
 - **Questions instead of guesses.** What Claude could not read, or had to
   assume, is printed on the sheet as a question with lines to answer on.
 
-## Architecture
-
-```
-cmd/paperloop        CLI, watch server, settings site (site/)
-internal/core        shared types + interfaces (Backend, Renderer, Vision, Integration, State)
-internal/flows       the sketch loop, wired against core interfaces; dry-run wrappers
-internal/backend     rmapi (exec ddvk/rmapi; RMAPI_HOST => rmfakecloud) and local (directory tree)
-internal/render      download -> page PNGs (scripts/render_rm.py via uv; pdftoppm for PDF backgrounds)
-internal/vision      Claude Messages API (structured JSON output) + deterministic stub
-internal/cad         build123d runner (uv, temp dir, timeout, env allowlist) and extra views
-internal/pdf         drawing sheets and the sketch template (fpdf; rm2 / Paper Pro sizes)
-internal/sources     integration webhook, events log
-internal/state       JSON state file (atomic, merged across processes, pass lock)
-internal/catalog     SQLite doc catalog
-internal/config      paperloop.toml, env overrides, settings-site editing
-internal/fakes       fake integration + notebook fixtures (tests, selftest)
-internal/selftest    end-to-end self-test
-examples/integration starter integration server
-deploy/              Docker first-run config, systemd unit, rmfakecloud compose + trigger
-```
-
-## Testing
-
-| What | How |
-|---|---|
-| Unit tests | `go test ./...` (no network; the render, CAD and selftest tests use uv and skip with `-short`) |
-| Python helper | `uv run --no-project --quiet --with rmscene==0.8.0 --with pillow==13.0.0 python -I -m unittest discover -s scripts -p 'test_render_rm.py'` |
-| Everything end to end | `paperloop selftest` (`--keep` leaves the temp tablet tree, PDFs and CAD files) |
-| A photo of a sketch, no tablet | drop `part.jpg` into `<local_root>/Sketches/`, then `paperloop --dry-run --real-claude sync` |
-
 ## Known limits
 
 - **The CAD run is not a sandbox.** A sketch makes Claude write build123d
@@ -267,8 +257,9 @@ deploy/              Docker first-run config, systemd unit, rmfakecloud compose 
 
 ## Contributing
 
-Issues and pull requests are welcome. `go test ./...` and `paperloop
-selftest` should pass.
+Issues and pull requests are welcome. Please include `paperloop version`
+in an issue. [CONTRIBUTING.md](CONTRIBUTING.md) has the code layout and
+how to run the tests.
 
 ## License
 
