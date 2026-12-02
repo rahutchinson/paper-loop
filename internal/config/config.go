@@ -1,10 +1,5 @@
-// Package config loads paperloop.toml: one file, every key optional, with
-// defaults and PAPERLOOP_<SECTION>_<KEY> environment overrides.
-//
-// Secrets never live in the TOML file. The Anthropic key comes from the
-// ANTHROPIC_API_KEY environment variable or from the file named by
-// claude.api_key_file (see Claude.APIKey). Unknown keys are an error, so a
-// typo (or an attempt to paste a key into the file) fails loudly.
+// Package config loads paperloop.toml. Secrets never live in it, and unknown keys are
+// an error so a typo (or a pasted key) fails loudly.
 package config
 
 import (
@@ -20,13 +15,10 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// EnvConfig names the environment variable that points at the config file.
 const EnvConfig = "PAPERLOOP_CONFIG"
 
-// EnvAPIKey is the environment variable checked first for the Anthropic key.
 const EnvAPIKey = "ANTHROPIC_API_KEY"
 
-// Config is the whole of paperloop.toml.
 type Config struct {
 	Backend     Backend     `toml:"backend"`
 	Claude      Claude      `toml:"claude"`
@@ -38,12 +30,10 @@ type Config struct {
 	PDF         PDF         `toml:"pdf"`
 	CAD         CAD         `toml:"cad"`
 
-	// Path is the file the config was read from, "" when only defaults and
-	// environment were used.
+	// "" when only defaults and environment were used.
 	Path string `toml:"-"`
 }
 
-// Backend picks the sync backend.
 type Backend struct {
 	Kind      string `toml:"kind"`       // "rmapi" | "local"
 	RmapiPath string `toml:"rmapi_path"` // rmapi binary (name on PATH or absolute path)
@@ -51,21 +41,18 @@ type Backend struct {
 	LocalRoot string `toml:"local_root"` // root dir mirroring tablet folders, for kind = "local"
 }
 
-// Claude configures the vision step.
 type Claude struct {
 	Model      string `toml:"model"`
 	APIKeyFile string `toml:"api_key_file"` // read only if ANTHROPIC_API_KEY is unset
 }
 
-// Integration is where events go (docs/integration.md). With no URL,
-// events are appended to EventsLog.
+// With no URL, events go to EventsLog.
 type Integration struct {
 	URL       string `toml:"url"`        // webhook base URL; "" = no integration
 	TokenFile string `toml:"token_file"` // bearer token file (optional, mode 600)
 	EventsLog string `toml:"events_log"` // JSONL file used when url is ""
 }
 
-// Token returns the bearer token ("" when no token file is set).
 func (i Integration) Token() (string, error) {
 	if i.TokenFile == "" {
 		return "", nil
@@ -77,47 +64,35 @@ func (i Integration) Token() (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
-// Server is the HTTP server run by the watch command: webhook triggers and
-// the settings site.
 type Server struct {
-	Listen string `toml:"listen"`
-	// ReadOnly turns off saving settings and the action buttons on the
-	// settings site (status stays visible).
-	ReadOnly bool `toml:"read_only"`
-	// AllowedHosts are extra host names (whitespace-separated) the site
-	// answers to, besides localhost and IP addresses: the name of a reverse
-	// proxy or of the server on the LAN. Requests for any other Host are
-	// refused, which stops DNS-rebinding pages from reaching the site.
+	Listen   string `toml:"listen"`
+	ReadOnly bool   `toml:"read_only"`
+	// Hosts besides localhost and IPs the site answers to; the check blocks DNS rebinding.
 	AllowedHosts string `toml:"allowed_hosts"`
 }
 
-// Poll is the fallback polling loop of the watch command.
 type Poll struct {
 	Interval time.Duration `toml:"interval"` // 0 disables polling
 }
 
-// State is where processed-item keys are remembered.
 type State struct {
 	Path string `toml:"path"`
 }
 
-// Work is scratch space for downloads, renders and CAD runs.
 type Work struct {
 	Dir string `toml:"dir"`
 }
 
-// PDF picks the page geometry of generated PDFs.
 type PDF struct {
 	Device string `toml:"device"` // "rm2" | "paperpro"
 }
 
-// CAD limits the build123d subprocess.
 type CAD struct {
 	Timeout     time.Duration `toml:"timeout"`
 	FinishedDir string        `toml:"finished_dir"` // finished parts: <dir>/<model>/ + Revisions/
 }
 
-// Default returns the built-in defaults, with "~" already expanded.
+// Default has "~" already expanded.
 func Default() Config {
 	c := Config{
 		Backend: Backend{
@@ -141,11 +116,8 @@ func Default() Config {
 	return c
 }
 
-// Load reads the config. path "" means: $PAPERLOOP_CONFIG if set, else
-// ./paperloop.toml if it exists, else ~/.config/paperloop/paperloop.toml if
-// it exists, else defaults only. A path that is named explicitly (argument or
-// env) must exist. Environment overrides are applied after the file, then the
-// result is validated.
+// Load with path "" tries $PAPERLOOP_CONFIG, ./paperloop.toml, then the user config dir.
+// An explicitly named file must exist.
 func Load(path string) (Config, error) {
 	explicit := path != ""
 	if !explicit {
@@ -181,8 +153,6 @@ func Load(path string) (Config, error) {
 	return c, nil
 }
 
-// Parse decodes TOML over the defaults, applies environment overrides and
-// validates. Empty data yields defaults plus environment.
 func Parse(data []byte) (Config, error) {
 	c := Default()
 	md, err := toml.Decode(string(data), &c)
@@ -214,7 +184,6 @@ func Parse(data []byte) (Config, error) {
 	return c, nil
 }
 
-// legacy explains sections that were removed.
 var legacy = map[string]string{}
 
 func contains(xs []string, s string) bool {
@@ -226,7 +195,6 @@ func contains(xs []string, s string) bool {
 	return false
 }
 
-// envVar is one PAPERLOOP_* override.
 type envVar struct {
 	name    string
 	str     *string
@@ -234,7 +202,6 @@ type envVar struct {
 	boolean *bool
 }
 
-// EnvNames lists every supported override variable, in config-key order.
 func EnvNames() []string {
 	var c Config
 	vars := c.envVars()
@@ -271,8 +238,7 @@ func (c *Config) envVars() []envVar {
 	}
 }
 
-// applyEnv sets every override that is present in the environment. A set but
-// empty variable sets the key to "" .
+// A set but empty variable sets the key to "".
 func (c *Config) applyEnv(lookup func(string) (string, bool)) error {
 	for _, v := range c.envVars() {
 		val, ok := lookup(v.name)
@@ -305,7 +271,6 @@ func (c *Config) expand() {
 	}
 }
 
-// Validate checks enums, URLs and durations.
 func (c Config) Validate() error {
 	var errs []error
 	switch c.Backend.Kind {
@@ -358,8 +323,7 @@ func (c Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-// APIKey returns the Anthropic key: $ANTHROPIC_API_KEY if set, else the
-// trimmed contents of api_key_file.
+// APIKey prefers $ANTHROPIC_API_KEY over api_key_file.
 func (c Claude) APIKey() (string, error) {
 	if k := strings.TrimSpace(os.Getenv(EnvAPIKey)); k != "" {
 		return k, nil
@@ -378,8 +342,6 @@ func (c Claude) APIKey() (string, error) {
 	return k, nil
 }
 
-// RmapiEnv returns the extra environment for an rmapi subprocess: RMAPI_HOST
-// when rmapi_host is set (sync B), nothing for the reMarkable cloud.
 func (b Backend) RmapiEnv() []string {
 	if b.RmapiHost == "" {
 		return nil
@@ -398,7 +360,6 @@ func checkURL(s string) error {
 	return nil
 }
 
-// expandHome turns a leading "~" or "~/" into the user's home directory.
 func expandHome(p string) string {
 	if p != "~" && !strings.HasPrefix(p, "~/") {
 		return p

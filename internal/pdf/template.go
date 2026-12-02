@@ -6,18 +6,14 @@ import (
 	"time"
 )
 
-// TemplateName is the visible name the new-sketch template is uploaded as.
 const TemplateName = "New sketch template"
 
-// Dot grid: 5 mm pitch, small grey dots that show on e-ink without
-// competing with ink.
 const (
 	dotPitch = 5.0
 	dotR     = 0.3
 	dotGray  = 150
 )
 
-// box is a labelled rectangle on a template page.
 type box struct {
 	label string
 	x, y  float64
@@ -26,11 +22,7 @@ type box struct {
 	ruled bool // faint writing lines inside
 }
 
-// SketchTemplate builds the three-page sheet you duplicate into /Sketches
-// to start a part: page 1 is the brief (labelled information boxes) and a
-// dot-grid "Main view"; pages 2 and 3 are dot-grid drawing room ("Other
-// views", "Details & sections", "More room") and a small "Notes" box.
-// Doc.Text describes every printed label so handwriting can be told apart.
+// SketchTemplate is the 3-page sheet duplicated into /Sketches to start a part.
 func SketchTemplate(opt Options) (Doc, error) {
 	opt = opt.norm()
 	p := newPage(opt, TemplateName, time.Time{})
@@ -73,7 +65,6 @@ func SketchTemplate(opt Options) (Doc, error) {
 		}
 	}
 
-	// Page 1: the brief and the main view.
 	y := header(1, "New part")
 	hint := "Dimensions in mm unless marked. Duplicate this file into /Sketches, rename it to the part name, draw, sync."
 	bottom := footer(hint)
@@ -101,7 +92,6 @@ func SketchTemplate(opt Options) (Doc, error) {
 	describe(1, "New part", page1)
 	fmt.Fprintf(&txt, "Printed hint at the bottom of page 1: %q\n", hint)
 
-	// Page 2: other views and details.
 	p.f.AddPage()
 	y = header(2, "Other views")
 	bottom = footer("Label each view (FRONT / TOP / SIDE, SECTION A-A). Write dimensions on the drawing.")
@@ -116,7 +106,6 @@ func SketchTemplate(opt Options) (Doc, error) {
 	}
 	describe(2, "Other views", page2)
 
-	// Page 3: more room and notes.
 	p.f.AddPage()
 	y = header(3, "More room")
 	bottom = footer("Anything here is part of the same part unless it says otherwise.")
@@ -138,8 +127,6 @@ func SketchTemplate(opt Options) (Doc, error) {
 	return Doc{PDF: b, Text: txt.String()}, nil
 }
 
-// drawBox draws a labelled box: the label small and grey in the top-left
-// corner, then (for drawing boxes) a dot grid below the label row.
 func (p *page) drawBox(b box) {
 	p.f.SetLineWidth(0.35)
 	p.f.SetDrawColor(60, 60, 60)

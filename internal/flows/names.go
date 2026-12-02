@@ -2,9 +2,7 @@ package flows
 
 import "strings"
 
-// CleanName makes a visible document name safe as a file name: path
-// separators and control characters become spaces, runs collapse, and it is
-// capped at 120 bytes.
+// CleanName makes a tablet name safe as a file name (no separators or control chars, max 120 bytes).
 func CleanName(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if r == '/' || r == '\\' || r == ':' || r < 0x20 || r == 0x7f {

@@ -13,18 +13,10 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/config"
 )
 
-// catalogPath is the doc catalog, next to the state file.
 func catalogPath(cfg config.Config) string {
 	return filepath.Join(filepath.Dir(cfg.State.Path), "docs.db")
 }
 
-// cmdDocs shows and steers the doc catalog: what the flows track and why
-// each doc is (not) downloaded.
-//
-//	docs                 list every tracked doc
-//	docs resync NAME     download NAME on the next pass (and un-ignore it)
-//	docs ignore NAME     never download NAME
-//	docs unignore NAME   undo ignore
 func cmdDocs(ctx context.Context, cfg config.Config, args []string, stdout, stderr io.Writer) int {
 	cat, err := catalog.Open(catalogPath(cfg))
 	if err != nil {
@@ -95,7 +87,6 @@ func when(t time.Time) string {
 	return t.Local().Format("Jan 2 15:04")
 }
 
-// next says what the next pass will do with r.
 func next(r catalog.Row) string {
 	switch {
 	case r.Status == catalog.Ignored:

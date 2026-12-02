@@ -1,6 +1,4 @@
-// Package backend implements core.Backend: an rmapi backend that shells out
-// to the ddvk/rmapi CLI (reMarkable cloud, or rmfakecloud via RMAPI_HOST) and
-// a local backend that mirrors tablet folders as a plain directory tree.
+// Package backend moves documents to and from the tablet: rmapi or a local directory tree.
 package backend
 
 import (
@@ -13,17 +11,13 @@ import (
 	"strings"
 )
 
-// Runner executes one external command. dir is the working directory ("" for
-// the current one), env is appended to the inherited environment. Tests swap
-// in a fake that returns recorded outputs.
+// Runner runs one external command; tests swap in a fake.
 type Runner interface {
 	Run(ctx context.Context, dir string, env []string, name string, args ...string) (stdout, stderr []byte, err error)
 }
 
-// ExecRunner runs commands with os/exec.
 type ExecRunner struct{}
 
-// Run implements Runner.
 func (ExecRunner) Run(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
@@ -39,7 +33,6 @@ func (ExecRunner) Run(ctx context.Context, dir string, env []string, name string
 	return out.Bytes(), errb.Bytes(), err
 }
 
-// CmdError is returned when rmapi exits non-zero (or otherwise fails).
 type CmdError struct {
 	Args   []string
 	Stdout string
@@ -60,8 +53,7 @@ func (e *CmdError) Error() string {
 
 func (e *CmdError) Unwrap() error { return e.Err }
 
-// output is stdout+stderr, lowercased, for substring matching of rmapi's
-// error messages (which go to stderr via its log.Error logger).
+// output is stdout+stderr lowercased; rmapi logs its errors to stderr.
 func (e *CmdError) output() string {
 	return strings.ToLower(e.Stdout + "\n" + e.Stderr)
 }

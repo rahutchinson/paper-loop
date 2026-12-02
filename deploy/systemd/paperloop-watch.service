@@ -1,6 +1,4 @@
-# paper-loop as a systemd user service. Assumes the repo is cloned to
-# ~/paper-loop and built there (go build -o paperloop ./cmd/paperloop);
-# change the two paths below if it lives elsewhere.
+# User service. Assumes the repo is built at ~/paper-loop; edit the paths if not.
 #
 #   mkdir -p ~/.config/systemd/user ~/.config/paperloop
 #   cp deploy/systemd/paperloop-watch.service ~/.config/systemd/user/
@@ -15,12 +13,9 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=%h/paper-loop
-# User units get a bare PATH; rmapi, uv and pdftoppm live in these.
+# User units get a bare PATH.
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-# Config is ~/.config/paperloop/paperloop.toml (created by the settings
-# site on the first save). Optional per-machine extras go in this file:
-#   ANTHROPIC_API_KEY=...            (or use claude.api_key_file instead)
-#   RMAPI_CONFIG=%h/.config/rmapi/rmfakecloud.conf   (rmfakecloud token file)
+# Optional env file: ANTHROPIC_API_KEY=..., RMAPI_CONFIG=%h/.config/rmapi/rmfakecloud.conf
 EnvironmentFile=-%h/.config/paperloop/env
 ExecStart=%h/paper-loop/paperloop watch
 Restart=always

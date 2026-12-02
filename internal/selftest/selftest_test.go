@@ -9,8 +9,7 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/cad"
 )
 
-// TestSelftest runs the whole self-test (real renderer and build123d via uv).
-// It needs uv, pdftoppm and a uv cache or network, so -short skips it.
+// Needs uv, pdftoppm and a uv cache or network.
 func TestSelftest(t *testing.T) {
 	if testing.Short() {
 		t.Skip("-short: skipping end-to-end self-test")

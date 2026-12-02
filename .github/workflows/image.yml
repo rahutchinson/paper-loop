@@ -1,11 +1,5 @@
-# Builds the container image for amd64 and arm64, runs the self-test inside
-# it, and publishes it to ghcr.io/<owner>/<repo>:
-#
-#   push to main      ->  :main
-#   tag vX.Y.Z        ->  :X.Y.Z and :latest, plus a GitHub release
-#
-# Each architecture is built on its own native runner and pushed under an
-# arch-suffixed tag; the last job joins them into one multi-arch tag.
+# Builds amd64 + arm64 on native runners, self-tests, publishes to ghcr:
+#   push to main -> :main;  tag vX.Y.Z -> :X.Y.Z, :latest and a GitHub release
 name: image
 on:
   push:
@@ -49,10 +43,13 @@ jobs:
           context: .
           load: true
           tags: paperloop:ci
+          build-args: VERSION=${{ steps.ref.outputs.version }}
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,scope=${{ matrix.arch }},mode=max
       - name: Self-test in the image
-        run: docker run --rm paperloop:ci paperloop selftest
+        run: |
+          docker run --rm paperloop:ci paperloop version
+          docker run --rm paperloop:ci paperloop selftest
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -64,6 +61,7 @@ jobs:
           context: .
           push: true
           provenance: false
+          build-args: VERSION=${{ steps.ref.outputs.version }}
           tags: ${{ steps.ref.outputs.image }}:${{ steps.ref.outputs.version }}-${{ matrix.arch }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
@@ -73,7 +71,7 @@ jobs:
 
   publish:
     needs: build
-    # Publish whatever architectures built, so one failing does not block the other.
+    # Publish whatever architectures built.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:

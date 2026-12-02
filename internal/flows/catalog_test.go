@@ -13,7 +13,6 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/fakes"
 )
 
-// countingBackend counts downloads per doc and can fail them.
 type countingBackend struct {
 	core.Backend
 	mu   sync.Mutex
@@ -32,8 +31,7 @@ func (b *countingBackend) Download(ctx context.Context, doc core.Doc, dir string
 	return b.Backend.Download(ctx, doc, dir)
 }
 
-// Upload is dropped: these tests are about what gets downloaded, and a
-// rev sheet landing in the folder would be one more document to count.
+// Upload is dropped so rev sheets don't add documents to count.
 func (b *countingBackend) Upload(context.Context, string, string) error { return nil }
 
 func (b *countingBackend) total() int {

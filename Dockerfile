@@ -1,20 +1,17 @@
-# paper-loop in one container: the Go binary, rmapi, uv with the pinned
-# Python tools (rmscene for rendering, build123d for sketch-to-CAD), and
-# poppler for PDF backgrounds. Everything it keeps lives under /data.
-#
-#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
-#   docker build --build-arg WITH_CAD=false -t paperloop .   # ~1 GB smaller;
-#                                  # build123d is then fetched on first use
+# Go binary, rmapi, uv with pinned rmscene/build123d, and poppler. State lives in /data.
+#   docker build --build-arg WITH_CAD=false .   # ~1 GB smaller; build123d fetched on first use
 
 ARG GO_VERSION=1.27
 ARG UV_VERSION=0.13.10
 
 FROM golang:${GO_VERSION}-trixie AS build
+# CI passes the tag (or branch) name.
+ARG VERSION=""
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/paperloop ./cmd/paperloop
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/paperloop ./cmd/paperloop
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
@@ -39,9 +36,7 @@ RUN set -eu; arch="${TARGETARCH:-amd64}"; \
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 
-# uv's cache and Python live in the image, writable by whatever uid the
-# container runs as (compose sets PUID/PGID), and are warmed now so the
-# first page render (and, WITH_CAD, the first sketch) needs no download.
+# Warm the uv cache now, writable by any uid, so the first run downloads nothing.
 ENV UV_CACHE_DIR=/opt/uv/cache \
     UV_PYTHON_INSTALL_DIR=/opt/uv/python \
     UV_NO_PROGRESS=1
@@ -70,8 +65,7 @@ ENV PAPERLOOP_CONFIG=/data/config/paperloop.toml \
     HOME=/data/home \
     TZ=UTC
 
-# Not root, also under a plain `docker run`; compose overrides it with
-# PUID:PGID so ./data keeps its owner.
+# Not root even under plain `docker run`; compose sets PUID:PGID.
 RUN mkdir -p /data && chown 1000:1000 /data
 USER 1000:1000
 VOLUME /data

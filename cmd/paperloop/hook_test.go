@@ -8,10 +8,8 @@ import (
 	"testing"
 )
 
-// The rmfakecloud trigger must poke the watcher only when .root.history
-// grew: the path unit also fires on every root read (rmfakecloud's flock
-// opens the file O_RDWR), and paperloop's own rmapi reads would otherwise
-// re-trigger passes forever.
+// The trigger must fire only when .root.history grew: rmfakecloud's flock also
+// touches it on reads, and paperloop's own reads would re-trigger forever.
 func TestRmfakecloudHookOnlyOnGrowth(t *testing.T) {
 	script, err := filepath.Abs("../../deploy/rmfakecloud-hook.sh")
 	if err != nil {

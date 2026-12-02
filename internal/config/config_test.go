@@ -10,8 +10,7 @@ import (
 	"time"
 )
 
-// isolate gives each test a fake HOME, an empty cwd and no PAPERLOOP_* or
-// ANTHROPIC_API_KEY variables from the real environment.
+// isolate clears HOME, cwd and PAPERLOOP_*/ANTHROPIC_API_KEY from the real environment.
 func isolate(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -272,8 +271,7 @@ func TestAPIKey(t *testing.T) {
 	}
 }
 
-// TestExampleFile keeps paperloop.example.toml in step with the loader: it
-// must parse, and must mention every key.
+// The example file must parse and mention every key.
 func TestExampleFile(t *testing.T) {
 	isolate(t)
 	path := filepath.Join(repoRoot(t), "paperloop.example.toml")
@@ -335,7 +333,6 @@ func write(t *testing.T, path, data string) {
 	}
 }
 
-// The Docker image's first-run config must load.
 func TestDockerConfig(t *testing.T) {
 	isolate(t)
 	b, err := os.ReadFile(filepath.Join(repoRoot(t), "deploy", "docker", "paperloop.toml"))

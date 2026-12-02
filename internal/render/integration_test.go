@@ -14,9 +14,7 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/core"
 )
 
-// These tests run the real scripts/render_rm.py through uv. They need uv and
-// either network or a warm uv cache for rmscene/Pillow; they skip only when
-// uv itself is missing.
+// Runs the real render_rm.py through uv; skips only when uv is missing.
 
 func needUV(t *testing.T) *Renderer {
 	t.Helper()
@@ -30,8 +28,6 @@ func needUV(t *testing.T) *Renderer {
 	return New()
 }
 
-// minimalPDF builds a one-or-more page US-letter PDF whose pages are filled
-// light grey, enough for pdftoppm.
 func minimalPDF(t *testing.T, path string, pages int) {
 	t.Helper()
 	var buf bytes.Buffer
@@ -78,7 +74,6 @@ func loadPNG(t *testing.T, path string) image.Image {
 	return img
 }
 
-// countDark counts pixels darker than thr (0-255 luma) inside r.
 func countDark(img image.Image, r image.Rectangle, thr uint32) int {
 	n := 0
 	r = r.Intersect(img.Bounds())
@@ -215,9 +210,7 @@ func TestIntegrationCorruptPageIsPartial(t *testing.T) {
 	}
 }
 
-// TestFixturesReproducible regenerates the committed .rm fixtures with
-// scripts/make_rm_fixture.py and checks they are byte-identical, so the
-// testdata is known to come from rmscene's writer.
+// Regenerates the .rm fixtures to prove they come from rmscene's writer.
 func TestFixturesReproducible(t *testing.T) {
 	needUV(t)
 	gen, err := FindScript("make_rm_fixture.py")
@@ -239,8 +232,6 @@ func TestFixturesReproducible(t *testing.T) {
 	}
 }
 
-// TestPythonUnitTests runs scripts/test_render_rm.py so `go test` covers the
-// helper too.
 func TestPythonUnitTests(t *testing.T) {
 	needUV(t)
 	script, err := FindScript("test_render_rm.py")

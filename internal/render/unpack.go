@@ -12,13 +12,11 @@ import (
 	"strings"
 )
 
-// Limits on what an archive from the tablet may expand to.
 const (
 	maxArchiveFiles = 10000
 	maxSearchDepth  = 4
 )
 
-// isZip reports whether path starts with the zip local-file magic.
 func isZip(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
@@ -32,8 +30,8 @@ func isZip(path string) bool {
 	return string(magic[:]) == "PK\x03\x04"
 }
 
-// unzip extracts src into dest, refusing entries that escape dest, links,
-// and archives that expand past maxBytes or maxArchiveFiles.
+// unzip refuses entries that escape dest, links, and archives past maxBytes or
+// maxArchiveFiles.
 func unzip(src, dest string, maxBytes int64) error {
 	zr, err := zip.OpenReader(src)
 	if err != nil {
@@ -95,7 +93,6 @@ func extractOne(f *zip.File, target string, budget int64) (int64, error) {
 	return n, nil
 }
 
-// located is a downloaded document found on disk.
 type located struct {
 	Dir     string // directory holding <id>.content and <id>/
 	ID      string // document id ("" when there is no .content)
@@ -104,8 +101,7 @@ type located struct {
 	LooseRM []string // .rm files when there is no .content, sorted by name
 }
 
-// locate finds the document inside root (an unpacked archive or a download
-// directory). preferID, when it names one of several .content files, wins.
+// preferID wins when several .content files exist.
 func locate(root, preferID string) (located, error) {
 	var contents, pdfs, rms []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {

@@ -14,7 +14,6 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/fakes"
 )
 
-// Failed docs wait out a backoff before the next attempt.
 func TestRetryBackoff(t *testing.T) {
 	r := newRig(t)
 	r.rebuild(func(d *Deps) { d.RetryBackoff = time.Minute })
@@ -33,14 +32,13 @@ func TestRetryBackoff(t *testing.T) {
 	if len(s.Errors) != 1 || len(r.stub.Calls()) != 2 {
 		t.Fatalf("pass 3: %+v", s)
 	}
-	// Second failure doubles the wait.
 	r.now = r.now.Add(61 * time.Second)
 	if s, _ = r.f.Sketch(context.Background()); s.Deferred != 1 {
 		t.Fatalf("pass 4 should still be deferred: %+v", s)
 	}
 }
 
-// setupCAD fails like a missing uv / service restart: not the script's fault.
+// setupCAD fails like a missing uv: not the script's fault.
 type setupCAD struct{ calls int }
 
 func (c *setupCAD) Run(context.Context, string, string) (*cad.Result, error) {
@@ -66,7 +64,6 @@ func TestSketchInfraFailureIsNotFinal(t *testing.T) {
 	if n := len(r.stub.Calls()); n != 1 {
 		t.Fatalf("claude ReadSketch calls = %d, want 1 (cached)", n)
 	}
-	// uv is back: the same reading is built.
 	r.rebuild(func(d *Deps) { d.MaxAttempts = 5 })
 	must(t)(r.f.Sketch(context.Background()))
 	if _, err := os.Stat(filepath.Join(r.folder("Sketches"), "Bracket rev A.pdf")); err != nil {
@@ -74,7 +71,6 @@ func TestSketchInfraFailureIsNotFinal(t *testing.T) {
 	}
 }
 
-// slashBackend reports a tablet name containing "/".
 type slashBackend struct{ core.Backend }
 
 func (b slashBackend) List(ctx context.Context, folder string) ([]core.Doc, error) {
@@ -104,8 +100,6 @@ func TestSketchNameWithSlash(t *testing.T) {
 	}
 }
 
-// Backends whose Modified cannot tell edits apart (zero, or minute
-// resolution from legacy rmapi "ls -l") are keyed by page content.
 func TestCoarseModifiedStillSeesEdits(t *testing.T) {
 	r := newRig(t)
 	dir := r.notebook("Sketches", "Bracket", "n1", []fakes.NotebookPage{{ID: "a", RM: fakes.RM("checkbox")}}, nil)

@@ -86,7 +86,6 @@ func TestArc(t *testing.T) {
 	if math.Abs(minY+10) > 0.2 {
 		t.Errorf("sweep direction wrong, min y %.3f", minY)
 	}
-	// Compact flags and radii too small get scaled up.
 	polys, err = parsePath("M0 0a1 1 0 0120 0")
 	if err != nil {
 		t.Fatal(err)

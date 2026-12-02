@@ -1,22 +1,8 @@
-// Package cad runs a model-generated build123d script and collects what it
-// produced: a STEP file and a view image (SVG and/or PNG). It then draws
-// extra views (front, top, right, second isometric) from the STEP with its
-// own views.py, so the rev sheet does not depend on the model's script.
+// Package cad runs model-written build123d scripts and draws extra views from the STEP.
 //
-// The script is untrusted model output. It is never imported or evaluated in
-// this process. Each run gets a fresh temp dir, a minimal environment (no
-// API keys) with HOME pointed at that temp dir (so ~/.config/paperloop,
-// ~/.rmapi and friends do not resolve to the real files), `python -I`, a
-// hard timeout, and the whole process group is killed when the timeout
-// fires. That is "safe-ish", not a sandbox: the script still runs as the
-// current user with network access, can open files by absolute path (the
-// key file, and this process's environment through /proc) and can outlive
-// the timeout by starting its own session. The Docker image limits what
-// there is to reach; see README "Known limits".
-//
-// The first run of a Runner warms uv's environment (downloads build123d and
-// OCP, hundreds of MB on a cold cache) under its own long timeout, so the
-// install never eats into the script's time limit.
+// The script is untrusted. Each run gets a temp dir as HOME, an env allowlist,
+// `python -I` and a timeout that kills the process group. Not a sandbox: it
+// still has the user's file and network access (see README "Known limits").
 package cad
 
 import (
@@ -37,15 +23,13 @@ import (
 	"time"
 )
 
-// Pinned versions. build123d 0.13.0 is what the author's 3D-modeling setup
-// runs; OCP (its kernel) has no Python 3.14 wheels, hence Python 3.13.
+// OCP (build123d's kernel) has no Python 3.14 wheels, hence 3.13.
 const (
-	DefaultBuild123d = "0.13.0"
-	DefaultCairoSVG  = "2.8.2"
-	DefaultPython    = "3.13"
-	DefaultTimeout   = 180 * time.Second
-	DefaultMaxOutput = 64 << 10
-	// DefaultWarmTimeout bounds the one-time dependency install.
+	DefaultBuild123d   = "0.13.0"
+	DefaultCairoSVG    = "2.8.2"
+	DefaultPython      = "3.13"
+	DefaultTimeout     = 180 * time.Second
+	DefaultMaxOutput   = 64 << 10
 	DefaultWarmTimeout = 20 * time.Minute
 )
 
@@ -55,40 +39,34 @@ var svg2pngScript []byte
 //go:embed views.py
 var viewsScript []byte
 
-// Config controls a Runner. Zero values get sane defaults.
 type Config struct {
 	UV        string        // uv binary; default: PATH lookup, then ~/.local/bin/uv
 	Python    string        // python version for uv --python; default 3.13
 	Build123d string        // pinned build123d version
 	CairoSVG  string        // pinned cairosvg version (SVG->PNG fallback)
 	Timeout   time.Duration // per script run; default 180s
-	// WarmTimeout bounds the one-time `uv run --with build123d` install
-	// before the first script; default 20m.
+	// One-time build123d install before the first script; default 20m.
 	WarmTimeout time.Duration
 	WorkRoot    string // parent of per-run temp dirs; default os.TempDir()
 	MaxOutput   int    // bytes of stdout/stderr kept (tail); default 64 KiB
-	// PNGWidth is the width of PNGs converted from SVG; default 1400.
+	// default 1400
 	PNGWidth int
-	// ExtraEnv is appended to the minimal child environment ("K=V").
+	// appended to the child env ("K=V")
 	ExtraEnv []string
 }
 
-// ConvertFunc turns an SVG into a PNG.
 type ConvertFunc func(ctx context.Context, svg, png string) error
 
-// Runner executes build123d scripts.
 type Runner struct {
 	cfg Config
 
 	warmMu sync.Mutex
 	warmed bool
-	// Convert converts SVG to PNG when the script wrote no PNG. Defaults to
-	// rsvg-convert if on PATH, else cairosvg via uv. Replace in tests.
+	// Convert is used when the script wrote no PNG; replaceable in tests.
 	Convert ConvertFunc
 }
 
-// Result is what one run produced. Dir holds everything; call Cleanup when
-// the files are no longer needed (after uploading/attaching them).
+// Result is one run's output; Dir holds everything until Cleanup.
 type Result struct {
 	Dir      string // per-run temp dir
 	Script   string // path of the script as written
@@ -102,26 +80,21 @@ type Result struct {
 	ExitCode int
 	Duration time.Duration
 	TimedOut bool
-	// Views are extra line drawings made from the STEP after the run (front,
-	// top, right, second isometric), in that order; only the ones written.
+	// Extra views from the STEP (front, top, right, iso), only those written.
 	Views []View
-	// ViewsErr says why some or all extra views are missing. It never fails
-	// the run: the sheet falls back to the script's own view.
+	// ViewsErr never fails the run; the sheet falls back to the script's view.
 	ViewsErr error
 }
 
-// View is one extra drawing of the part.
 type View struct {
 	Label string // e.g. "Front"
 	Path  string // .svg
 }
 
-// viewOrder is what views.py writes, with the label printed on the sheet.
 var viewOrder = []View{
 	{"Front", "front.svg"}, {"Top", "top.svg"}, {"Right", "right.svg"}, {"Iso (opposite corner)", "iso2.svg"},
 }
 
-// Cleanup removes the run's temp dir.
 func (r *Result) Cleanup() error {
 	if r == nil || r.Dir == "" {
 		return nil
@@ -129,7 +102,6 @@ func (r *Result) Cleanup() error {
 	return os.RemoveAll(r.Dir)
 }
 
-// Stage names where a run failed.
 const (
 	StageSetup   = "setup"   // our side: temp dir, uv missing (not retryable)
 	StageWarm    = "warm"    // installing build123d failed (network/PyPI): temporary, not the script's fault
@@ -140,8 +112,8 @@ const (
 	StageConvert = "convert" // SVG->PNG conversion failed (not retryable)
 )
 
-// RunError describes a failed run. Retryable errors are the model's fault
-// and worth one more attempt with Feedback() fed back to Claude.
+// RunError is a failed run. Retryable ones are the script's fault and get one
+// more attempt with Feedback() sent to Claude.
 type RunError struct {
 	Stage  string
 	Err    error
@@ -154,7 +126,6 @@ func (e *RunError) Error() string {
 
 func (e *RunError) Unwrap() error { return e.Err }
 
-// Retryable reports whether a corrected script could plausibly succeed.
 func (e *RunError) Retryable() bool {
 	switch e.Stage {
 	case StageRun, StageTimeout, StageNoSTEP, StageNoView:
@@ -163,12 +134,9 @@ func (e *RunError) Retryable() bool {
 	return false
 }
 
-// Temporary reports whether the failure is an outage worth retrying later
-// unchanged (the dependency install failed).
+// Temporary: the dependency install failed; retry later unchanged.
 func (e *RunError) Temporary() bool { return e.Stage == StageWarm }
 
-// Feedback is a short plain-text report suitable for sending back to Claude
-// with a request to fix the script.
 func (e *RunError) Feedback() string {
 	var b strings.Builder
 	switch e.Stage {
@@ -194,13 +162,11 @@ func (e *RunError) Feedback() string {
 	return b.String()
 }
 
-// IsRetryable reports whether err is a RunError worth one retry.
 func IsRetryable(err error) bool {
 	var re *RunError
 	return errors.As(err, &re) && re.Retryable()
 }
 
-// Feedback returns RunError.Feedback for err, or err.Error().
 func Feedback(err error) string {
 	var re *RunError
 	if errors.As(err, &re) {
@@ -212,7 +178,6 @@ func Feedback(err error) string {
 	return err.Error()
 }
 
-// New returns a Runner with defaults filled in.
 func New(cfg Config) *Runner {
 	if cfg.Python == "" {
 		cfg.Python = DefaultPython
@@ -240,10 +205,9 @@ func New(cfg Config) *Runner {
 	return r
 }
 
-// Config returns the effective configuration.
 func (r *Runner) Config() Config { return r.cfg }
 
-// FindUV resolves the uv binary: explicit path, PATH, then ~/.local/bin/uv.
+// FindUV: explicit path, PATH, then ~/.local/bin/uv.
 func FindUV(explicit string) (string, error) {
 	if explicit != "" {
 		if _, err := os.Stat(explicit); err != nil {
@@ -265,7 +229,6 @@ func FindUV(explicit string) (string, error) {
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)
 
-// SafeName makes partName usable as a file stem.
 func SafeName(partName string) string {
 	s := strings.Trim(unsafeName.ReplaceAllString(partName, "_"), "._")
 	if s == "" {
@@ -277,12 +240,8 @@ func SafeName(partName string) string {
 	return s
 }
 
-// Run writes script to a fresh temp dir and executes it with
-// `uv run --with build123d==X python -I script.py`, OUT_DIR set to an empty
-// out/ dir. partName is the expected STEP stem (used to prefer
-// <partName>.step when several are written). On success the returned
-// Result has STEP and PNG set. On failure the error is a *RunError whose
-// Result carries stdout/stderr; the caller should Cleanup that too.
+// Run executes script with OUT_DIR set to an empty dir. partName picks the STEP
+// when several are written. On failure the *RunError's Result must be cleaned up too.
 func (r *Runner) Run(ctx context.Context, script, partName string) (*Result, error) {
 	res := &Result{}
 	fail := func(stage string, err error) (*Result, error) {
@@ -361,10 +320,8 @@ func (r *Runner) Run(ctx context.Context, script, partName string) (*Result, err
 	return res, nil
 }
 
-// views runs views.py on the run's STEP (same uv, pinned build123d,
-// `python -I`, minimal env and timeout as the script) and returns the
-// drawings it wrote. The STEP is ours to read; views.py is our code, not the
-// model's, so the views do not depend on what the model's script draws.
+// views draws the extra views with our views.py, so they don't depend on the
+// model's script.
 func (r *Runner) views(ctx context.Context, uv string, res *Result) ([]View, error) {
 	dir := filepath.Join(res.Dir, "views")
 	out := filepath.Join(dir, "out")
@@ -398,8 +355,8 @@ func (r *Runner) views(ctx context.Context, uv string, res *Result) ([]View, err
 	return vs, nil
 }
 
-// Warm installs the pinned build123d into uv's cache once per Runner, under
-// WarmTimeout, by importing it. A failure is retried on the next call.
+// Warm installs build123d once per Runner under WarmTimeout, so the download
+// never eats into a script's time limit. A failure is retried on the next call.
 func (r *Runner) Warm(ctx context.Context) error {
 	r.warmMu.Lock()
 	defer r.warmMu.Unlock()
@@ -439,8 +396,7 @@ type execResult struct {
 	err            error
 }
 
-// exec runs name args in its own process group and kills the whole group
-// on timeout or context cancellation.
+// exec kills the whole process group on timeout or cancel.
 func (r *Runner) exec(ctx context.Context, timeout time.Duration, dir string, env []string, name string, args ...string) execResult {
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -473,7 +429,6 @@ func (r *Runner) exec(ctx context.Context, timeout time.Duration, dir string, en
 	return out
 }
 
-// defaultConvert uses rsvg-convert when available, else cairosvg via uv.
 func (r *Runner) defaultConvert(ctx context.Context, svg, png string) error {
 	width := fmt.Sprint(r.cfg.PNGWidth)
 	if rsvg, err := exec.LookPath("rsvg-convert"); err == nil {
@@ -505,18 +460,15 @@ func (r *Runner) defaultConvert(ctx context.Context, svg, png string) error {
 	return nil
 }
 
-// envAllow lists variables passed through to scripts. Everything else
-// (notably ANTHROPIC_API_KEY and other secrets) is dropped.
+// envAllow: everything else, notably ANTHROPIC_API_KEY, is dropped.
 var envAllow = []string{
 	"PATH", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ",
 	"UV_INDEX_URL", "UV_DEFAULT_INDEX", "UV_OFFLINE", "SSL_CERT_FILE", "SSL_CERT_DIR",
 	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
 }
 
-// childEnv is the environment for model-generated code and its helpers:
-// the allowlist, HOME (and so ~) set to the run's temp dir, and uv's cache
-// and Python install dirs pinned to their real locations so warm-up is
-// reused.
+// childEnv points HOME at the temp dir but keeps uv's real cache and Python dirs
+// so the warm-up is reused.
 func childEnv(tmp string) []string {
 	env := []string{"TMPDIR=" + tmp, "HOME=" + tmp, "PYTHONDONTWRITEBYTECODE=1", "MPLBACKEND=Agg"}
 	for _, k := range envAllow {
@@ -534,8 +486,7 @@ func childEnv(tmp string) []string {
 	return env
 }
 
-// uvDirs resolves uv's cache and managed-Python dirs as uv itself would for
-// the real user (UV_* env, then XDG_*, then ~/.cache, ~/.local/share).
+// uvDirs resolves uv's dirs as uv would for the real user.
 func uvDirs() (cache, python string) {
 	home, _ := os.UserHomeDir()
 	cache = os.Getenv("UV_CACHE_DIR")
@@ -557,8 +508,7 @@ func uvDirs() (cache, python string) {
 	return cache, python
 }
 
-// pickFile returns stem+ext if present, else the largest file with one of
-// exts in dir, else "".
+// pickFile returns stem+ext if present, else the largest file with one of exts.
 func pickFile(dir, stem string, exts ...string) string {
 	for _, ext := range exts {
 		p := filepath.Join(dir, stem+ext)
@@ -601,7 +551,6 @@ func pickFile(dir, stem string, exts ...string) string {
 	return cs[0].path
 }
 
-// isSTEP checks the ISO 10303-21 header.
 func isSTEP(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
@@ -632,7 +581,6 @@ func tail(s string, n int) string {
 	return "..." + s[len(s)-n:]
 }
 
-// tailBuffer keeps the last max bytes written.
 type tailBuffer struct {
 	max       int
 	buf       []byte

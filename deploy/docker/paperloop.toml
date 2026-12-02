@@ -1,6 +1,4 @@
-# paper-loop settings for the Docker image (written on first start).
-# Edit from the settings site (http://127.0.0.1:8793/) or by hand; every
-# key is documented in /opt/paperloop/paperloop.example.toml.
+# Docker settings, written on first start. All keys: /opt/paperloop/paperloop.example.toml
 
 [backend]
 # "local" until you pair rmapi (README: Connect the tablet).

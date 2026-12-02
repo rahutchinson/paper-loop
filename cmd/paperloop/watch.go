@@ -17,7 +17,6 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/flows"
 )
 
-// watcher runs sync passes on webhook triggers and on a poll timer.
 type watcher struct {
 	sync     func(context.Context) ([]flows.Summary, error)
 	interval time.Duration // poll; 0 disables
@@ -41,7 +40,7 @@ func newWatcher() *watcher {
 	return &watcher{trigger: make(chan string, 1), debounce: 3 * time.Second, started: time.Now(), out: io.Discard}
 }
 
-// kick asks for a pass; triggers that arrive while one is queued coalesce.
+// kick requests a pass; triggers that arrive while one is queued coalesce.
 func (w *watcher) kick(reason string) bool {
 	select {
 	case w.trigger <- reason:
@@ -59,8 +58,7 @@ func (w *watcher) handler() http.Handler {
 			http.Error(rw, "POST only", http.StatusMethodNotAllowed)
 			return
 		}
-		// The body (rmfakecloud, curl, a tablet script) is not trusted or
-		// needed: any POST just means "something may have synced".
+		// The body is untrusted and unused: any POST means "something may have synced".
 		io.Copy(io.Discard, io.LimitReader(r.Body, 1<<20))
 		w.mu.Lock()
 		w.hooks++
@@ -120,7 +118,6 @@ func (w *watcher) pass(ctx context.Context, reason string) {
 	log.Printf("paperloop: pass (%s) done in %s", reason, time.Since(start).Round(time.Millisecond))
 }
 
-// loop runs until ctx ends: an initial pass, then hooks and ticks.
 func (w *watcher) loop(ctx context.Context) {
 	var poll <-chan time.Time
 	if w.interval > 0 {
@@ -151,12 +148,9 @@ func (w *watcher) loop(ctx context.Context) {
 	}
 }
 
-// cmdWatch runs the long-lived server: webhook triggers, the poll loop and
-// the settings site, all on server.listen.
-// Saving settings on the site reloads the config and rebuilds the flows
-// without restarting the process (a changed listen address needs a
-// restart). A config that cannot be built (no Claude key yet, say) keeps
-// the site up with the error shown, so it can be fixed from there.
+// cmdWatch serves the site and webhook and runs the poll loop. Saving settings
+// rebuilds the flows without a restart; a config that cannot be built (no key
+// yet) keeps the site up with the error shown.
 func cmdWatch(ctx context.Context, cfg config.Config, g globals, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		fmt.Fprintf(stderr, "paperloop watch: unexpected arguments %v\n", args)
@@ -210,7 +204,6 @@ func cmdWatch(ctx context.Context, cfg config.Config, g globals, args []string, 
 	return 0
 }
 
-// newWatch builds the flows and a watcher for cfg.
 func newWatch(cfg config.Config, g globals, out io.Writer) (*watcher, error) {
 	f, err := build(cfg, g, buildOpts{needVision: true, out: out})
 	if err != nil {

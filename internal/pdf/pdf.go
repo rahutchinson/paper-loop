@@ -1,8 +1,5 @@
-// Package pdf builds the PDFs paper-loop puts on the reMarkable: the
-// drawing sheets and the blank sketch template. Pure Go (go-pdf/fpdf with
-// the built-in Helvetica), sized for reMarkable screens, and every builder
-// also returns the text it printed so the vision step can tell handwriting
-// and ticks from print.
+// Package pdf builds the drawing sheets and sketch template. Each builder also
+// returns the text it printed, so the vision step can tell handwriting from print.
 package pdf
 
 import (
@@ -18,29 +15,23 @@ import (
 
 const mmPerInch = 25.4
 
-// PageSize is a portrait page in millimetres.
 type PageSize struct {
 	Name     string
 	WidthMM  float64
 	HeightMM float64
 }
 
-// FromPixels sizes a page so it maps 1:1 onto a screen of w x h pixels at dpi.
 func FromPixels(name string, w, h int, dpi float64) PageSize {
 	return PageSize{Name: name, WidthMM: float64(w) / dpi * mmPerInch, HeightMM: float64(h) / dpi * mmPerInch}
 }
 
-// Presets for the tablets. A PDF with the screen's aspect ratio fills the
-// screen without letterboxing; at these sizes 1 PDF mm is 1 screen mm.
+// At the screen's aspect ratio a PDF fills it with no letterbox, 1 mm to 1 mm.
 var (
-	// RM2 is the reMarkable 2: 1404x1872 px at 226 dpi (157.8 x 210.4 mm).
-	RM2 = FromPixels("rm2", 1404, 1872, 226)
-	// PaperPro is the reMarkable Paper Pro: 1620x2160 px at 229 dpi (179.7 x 239.6 mm).
+	RM2      = FromPixels("rm2", 1404, 1872, 226)
 	PaperPro = FromPixels("paperpro", 1620, 2160, 229)
 )
 
-// SizeByName resolves a config value: "rm2", "paperpro" (or "pro"), or a
-// custom "WIDTHxHEIGHT" in millimetres such as "157x210". Empty means rm2.
+// SizeByName accepts "rm2", "paperpro"/"pro", or "WIDTHxHEIGHT" in mm; "" = rm2.
 func SizeByName(name string) (PageSize, error) {
 	n := strings.ToLower(strings.TrimSpace(name))
 	switch n {
@@ -60,11 +51,9 @@ func SizeByName(name string) (PageSize, error) {
 	return PageSize{}, fmt.Errorf("pdf: unknown page size %q (want rm2, paperpro, or WxH in mm)", name)
 }
 
-// Options configures every builder. The zero value is usable (rm2, 8 mm margin).
 type Options struct {
 	Size     PageSize
 	MarginMM float64
-	// Location is used to print times; nil means the date argument's location.
 	Location *time.Location
 
 	noCompress bool // tests: leave content streams readable
@@ -80,18 +69,15 @@ func (o Options) norm() Options {
 	return o
 }
 
-// Doc is a finished PDF plus the plain text that was printed on it.
 type Doc struct {
 	PDF  []byte
 	Text string
 }
 
-// WriteFile writes the PDF bytes to path.
 func (d Doc) WriteFile(path string) error {
 	return os.WriteFile(path, d.PDF, 0o644)
 }
 
-// page wraps fpdf with the measurements every layout needs.
 type page struct {
 	f    *fpdf.Fpdf
 	W, H float64 // page size
@@ -115,7 +101,7 @@ func newPage(o Options, title string, created time.Time) *page {
 	if created.IsZero() {
 		created = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	}
-	// Fixed dates keep output deterministic for a given input.
+	// Fixed dates keep output deterministic.
 	f.SetCreationDate(created)
 	f.SetModificationDate(created)
 	f.SetCatalogSort(true)
@@ -125,7 +111,6 @@ func newPage(o Options, title string, created time.Time) *page {
 	return &page{f: f, W: o.Size.WidthMM, H: o.Size.HeightMM, M: o.MarginMM}
 }
 
-// font sets the page's family (Helvetica unless fam is set) at size pt; style is "", "B", "I" or "BI".
 func (p *page) font(style string, size float64) {
 	fam := p.fam
 	if fam == "" {
@@ -134,18 +119,14 @@ func (p *page) font(style string, size float64) {
 	p.f.SetFont(fam, style, size)
 }
 
-// lh is the line height in mm for size pt.
 func lh(size float64) float64 { return size * 0.3528 * 1.3 }
 
-// text writes one line (already cleaned) with its top at y.
 func (p *page) text(x, y, w float64, size float64, style, s, align string) {
 	p.font(style, size)
 	p.f.SetXY(x, y)
 	p.f.CellFormat(w, lh(size), encode1252(s), "", 0, align, false, 0, "")
 }
 
-// wrap splits cleaned text into lines that fit width w at the given font,
-// keeping at most maxLines (0 = unlimited); a truncated last line ends in "...".
 func (p *page) wrap(s string, w float64, size float64, style string, maxLines int) (lines []string, truncated bool) {
 	p.font(style, size)
 	for _, para := range strings.Split(s, "\n") {
@@ -167,7 +148,7 @@ func (p *page) wrap(s string, w float64, size float64, style string, maxLines in
 			if cur != "" {
 				lines = append(lines, cur)
 			}
-			// A single word wider than the line is hard-broken.
+			// A word wider than the line is hard-broken.
 			for p.width(word) > w {
 				r := []rune(word)
 				n := len(r) - 1
@@ -218,10 +199,8 @@ func (p *page) finish() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// width measures cleaned UTF-8 text in the current font, in mm.
 func (p *page) width(s string) float64 { return p.f.GetStringWidth(encode1252(s)) }
 
-// Type sizes in points. reMarkable screens show a PDF this size at ~1:1.
 const (
 	sizeTitle  = 17
 	sizeHead   = 12

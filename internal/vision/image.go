@@ -13,23 +13,17 @@ import (
 	"os"
 )
 
-// Image is one page image ready to send.
 type Image struct {
 	Data          []byte
 	MediaType     string // image/png or image/jpeg
 	Width, Height int
 }
 
-// Base64 returns the data base64-encoded (standard alphabet, no newlines).
 func (i Image) Base64() string { return base64.StdEncoding.EncodeToString(i.Data) }
 
-// LoadImage reads a PNG or JPEG and makes it fit the API: the long edge at
-// most maxLongEdge px, the encoded size at most maxBytes. An image already
-// within both limits is sent byte for byte. Otherwise it is flattened onto
-// white (transparent tablet renders would read as black), downscaled with an
-// area average (keeps thin pen strokes visible), and re-encoded as PNG, or as
-// JPEG if the PNG is still too large; the long edge shrinks further until the
-// size fits.
+// LoadImage fits the API limits. An image already within them is sent as is;
+// otherwise it is flattened onto white (transparent renders read as black),
+// area-averaged down (keeps thin strokes) and re-encoded as PNG, else JPEG.
 func LoadImage(path string, maxLongEdge, maxBytes int) (Image, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -73,7 +67,6 @@ func LoadImage(path string, maxLongEdge, maxBytes int) (Image, error) {
 	return Image{}, errors.New(path + ": cannot fit the image size limit")
 }
 
-// flatten draws src over white into an RGBA with origin (0,0).
 func flatten(src image.Image) *image.RGBA {
 	b := src.Bounds()
 	dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
@@ -82,8 +75,7 @@ func flatten(src image.Image) *image.RGBA {
 	return dst
 }
 
-// downscale returns src scaled so its long edge is at most longEdge, by
-// averaging each destination pixel's source box. It never upscales.
+// downscale area-averages; it never upscales.
 func downscale(src *image.RGBA, longEdge int) *image.RGBA {
 	sw, sh := src.Bounds().Dx(), src.Bounds().Dy()
 	if max(sw, sh) <= longEdge {

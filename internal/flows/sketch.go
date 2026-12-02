@@ -17,16 +17,9 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/state"
 )
 
-// revName matches the drawings this flow uploads ("<name> rev <letters>"),
-// which must not be read back as new sketches.
+// revName matches our uploaded drawings, which must not be read back as new sketches.
 var revName = regexp.MustCompile(`^(.*) rev ([A-Z]+)$`)
 
-// Sketch processes every changed notebook in /Sketches: Claude reads the
-// dimensioned sketch and writes build123d code, the code runs in a
-// sandboxed-ish subprocess (internal/cad: temp dir, timeout, stripped env);
-// on a retryable failure Claude gets the stderr and one more try. The result
-// goes back as a drawing "<name> rev <letter>" in /Sketches plus a "ready" event
-// "ready" post with the STEP attached.
 func (f *Flows) Sketch(ctx context.Context) (Summary, error) {
 	sum := Summary{Flow: "sketch"}
 	if f.d.CAD == nil {
@@ -51,8 +44,7 @@ func (f *Flows) Sketch(ctx context.Context) (Summary, error) {
 		}
 		scope, base := "sketch", doc.Name
 		if m := revName.FindStringSubmatch(doc.Name); m != nil {
-			// A drawing this flow uploaded. Ink on the newest rev is markup
-			// for the next one; older revs are history and are left alone.
+			// Only ink on the newest rev counts; older revs are history.
 			if nextRev(m[1], docs) != incRev(m[2]) {
 				continue
 			}
@@ -70,10 +62,7 @@ func (f *Flows) Sketch(ctx context.Context) (Summary, error) {
 	return sum, ctx.Err()
 }
 
-// sketchDoc handles one doc. scope is "sketch" for a sketch notebook (Claude
-// reads it from scratch) or "sketch-markup" for ink on the newest
-// "<base> rev X" drawing (Claude revises rev X's script from the markup).
-// Either way the result is uploaded as the next rev of base.
+// sketchDoc: scope is "sketch" (new notebook) or "sketch-markup" (ink on the newest rev).
 func (f *Flows) sketchDoc(ctx context.Context, scope, base string, doc core.Doc, siblings []core.Doc, sum *Summary, coarse bool, dk *string) error {
 	work, err := f.scratch("sketch")
 	if err != nil {
@@ -110,10 +99,9 @@ func (f *Flows) sketchDoc(ctx context.Context, scope, base string, doc core.Doc,
 	sum.Docs = append(sum.Docs, doc.Name)
 	sum.Pages += len(inked)
 
-	// Claude's reading is cached per page set, so a CAD failure on our side
-	// (uv missing, warm-up, restart) is retried without paying Claude again.
+	// Cached so a CAD failure on our side is retried without paying Claude again.
 	cache := f.cachePath(scope, doc.ID, inked)
-	outDir := filepath.Join(f.d.WorkDir, "sketch", "out")
+	outDir := f.outDir()
 	var sr core.SketchResult
 	if f.cacheGet(cache, &sr) && sr.Build123d != "" {
 		f.logf("paperloop: sketch %q: reusing Claude's reading from the failed attempt", doc.Name)
@@ -123,7 +111,7 @@ func (f *Flows) sketchDoc(ctx context.Context, scope, base string, doc core.Doc,
 			return final(errors.New("this Claude client cannot revise from markup"))
 		}
 		m := revName.FindStringSubmatch(doc.Name)
-		prev, err := loadRevRecord(outDir, doc.Name, m[2])
+		prev, err := loadRevRecord(f.readDirs(), doc.Name, m[2])
 		if err != nil {
 			return final(err)
 		}
@@ -145,7 +133,6 @@ func (f *Flows) sketchDoc(ctx context.Context, scope, base string, doc core.Doc,
 		}
 	}
 	if scope == "sketch-markup" && sr.Final {
-		// FINAL ticked on the newest rev: file the part instead of revising it.
 		m := revName.FindStringSubmatch(doc.Name)
 		if err := f.finishPart(ctx, base, doc, m[2], siblings, sr, sum); err != nil {
 			return err
@@ -173,9 +160,7 @@ func (f *Flows) sketchDoc(ctx context.Context, scope, base string, doc core.Doc,
 	defer res.Cleanup()
 	if err != nil {
 		if ctx.Err() != nil || !cad.IsRetryable(err) {
-			// Our side (uv missing, warm-up, temp dir, SVG conversion,
-			// shutdown): not the script's fault, so keep the pages and
-			// Claude's reading for the next pass.
+			// Our side, not the script's fault: retry next pass.
 			return fmt.Errorf("%w\n\n%s", err, oneLine(cad.Feedback(err), 2000))
 		}
 		markPages()
@@ -184,20 +169,17 @@ func (f *Flows) sketchDoc(ctx context.Context, scope, base string, doc core.Doc,
 	}
 
 	if scope == "sketch" && strings.HasPrefix(base, pdf.TemplateName) && sr.PartName != "" {
-		// An unrenamed copy of the new-sketch template: name the part from
-		// the drawing, so two such copies do not become revs of one part.
+		// Unrenamed template copy: name it from the drawing so copies don't merge.
 		base = templatePartName(sr.PartName)
 	}
 	rev := nextRev(base, siblings)
-	// The tablet name may hold "/" (or "..", control chars): never use it
-	// raw as a file name. The drawing's visible name is the cleaned one.
+	// The tablet name may hold "/" or "..": never use it raw as a file name.
 	sheetName := pdf.SheetName(CleanName(base), rev)
 	view := res.SVG
 	if view == "" {
 		view = res.PNG
 	}
 	if res.ViewsErr != nil {
-		// The sheet still works with whatever views exist (or none).
 		f.logf("paperloop: sketch %q: extra views: %v", doc.Name, res.ViewsErr)
 	}
 	var views []pdf.View
@@ -221,15 +203,14 @@ func (f *Flows) sketchDoc(ctx context.Context, scope, base string, doc core.Doc,
 		return fmt.Errorf("upload %s: %w", sheetName, err)
 	}
 	sum.act("uploaded %s/%s", core.FolderSketches, sheetName)
-	// What the next markup pass needs to revise this rev.
 	if err := saveRevRecord(outDir, sheetName, sr); err != nil {
 		f.logf("paperloop: sketch %q: saving rev record: %v", sheetName, err)
 	}
 	markPages()
 	os.Remove(cache)
 
-	// Attachments under friendly names: STEP, STL (for the slicer), view, the generated script.
-	stem := cad.SafeName(sr.PartName) + "_rev_" + rev
+	// Named after the notebook, not Claude's part_name, so parts never share files.
+	stem := fileStem(sheetName)
 	var files []string
 	for _, a := range [][2]string{{res.STEP, ".step"}, {res.STL, ".stl"}, {res.PNG, ".png"}, {res.Script, ".py"}} {
 		if a[0] == "" {
@@ -253,7 +234,7 @@ func (f *Flows) sketchDoc(ctx context.Context, scope, base string, doc core.Doc,
 	link, err := f.d.Integration.Send(ctx, core.Event{Type: core.EventReady, Title: sheetName + " ready", Body: body,
 		Files: files, Tags: []string{"paper", "sketch", "cad"}, Source: &core.EventSource{Flow: scope, Doc: doc.Name}})
 	if err != nil {
-		// The drawing is on the tablet already; do not redo Claude + CAD.
+		// The drawing is uploaded already; don't redo Claude + CAD.
 		f.logf("paperloop: sketch %q: ready event failed: %v", doc.Name, err)
 		sum.Errors = append(sum.Errors, fmt.Errorf("sketch %q: ready event: %w", doc.Name, err))
 		return nil
@@ -262,8 +243,7 @@ func (f *Flows) sketchDoc(ctx context.Context, scope, base string, doc core.Doc,
 	return nil
 }
 
-// nextRev returns the next revision letter for name among the folder's docs:
-// "A" when none exist, then "B", ... "Z", "AA", ...
+// nextRev: A, B, ... Z, AA, ...
 func nextRev(name string, docs []core.Doc) string {
 	best := ""
 	for _, d := range docs {
@@ -293,16 +273,12 @@ func incRev(s string) string {
 	return "A" + string(b)
 }
 
-// MarkupReviser is the optional markup hook of a Vision (vision.Claude and
-// vision.Stub implement it): pages are the rev drawing with the designer's ink on
-// it, prev is what produced that rev.
+// MarkupReviser is an optional Vision hook: pages are the inked rev, prev produced it.
 type MarkupReviser interface {
 	ReviseFromMarkup(ctx context.Context, pages []core.Page, prev core.SketchResult, rev string) (core.SketchResult, error)
 }
 
-// saveRevRecord writes <outDir>/<sheetName>.json: the SketchResult (script,
-// part name, summary, and the sheet's printed text in Sheet) behind an
-// uploaded rev, for the next markup pass.
+// saveRevRecord keeps what made a rev, for the next markup pass.
 func saveRevRecord(outDir, sheetName string, sr core.SketchResult) error {
 	b, err := json.MarshalIndent(sr, "", "  ")
 	if err != nil {
@@ -311,18 +287,29 @@ func saveRevRecord(outDir, sheetName string, sr core.SketchResult) error {
 	return state.WriteFileAtomic(filepath.Join(outDir, sheetName+".json"), b, 0o644)
 }
 
-// loadRevRecord finds what produced the drawing revName ("<base> rev X"):
-// the JSON record, or for revs made before records existed, the single
-// "*_rev_X.py" script in outDir.
-func loadRevRecord(outDir, docName, rev string) (core.SketchResult, error) {
+// loadRevRecord falls back to the rev's script for revs made before records existed.
+func loadRevRecord(dirs []string, docName, rev string) (core.SketchResult, error) {
 	var sr core.SketchResult
-	if b, err := os.ReadFile(filepath.Join(outDir, CleanName(docName)+".json")); err == nil {
-		if err := json.Unmarshal(b, &sr); err != nil {
-			return sr, fmt.Errorf("rev record for %q: %w", docName, err)
+	sheet := CleanName(docName)
+	for _, dir := range dirs {
+		if b, err := os.ReadFile(filepath.Join(dir, sheet+".json")); err == nil {
+			if err := json.Unmarshal(b, &sr); err != nil {
+				return sr, fmt.Errorf("rev record for %q: %w", docName, err)
+			}
+			return sr, nil
 		}
-		return sr, nil
 	}
-	matches, _ := filepath.Glob(filepath.Join(outDir, "*_rev_"+rev+".py"))
+	for _, dir := range dirs {
+		if b, err := os.ReadFile(filepath.Join(dir, fileStem(sheet)+".py")); err == nil {
+			sr.Build123d = string(b)
+			return sr, nil
+		}
+	}
+	var matches []string
+	for _, dir := range dirs {
+		m, _ := filepath.Glob(filepath.Join(dir, "*_rev_"+rev+".py"))
+		matches = append(matches, m...)
+	}
 	if len(matches) != 1 {
 		return sr, fmt.Errorf("no saved script for %q, so its markup can't be applied (found %d candidate scripts); "+
 			"edit the original sketch notebook instead", docName, len(matches))
@@ -336,6 +323,9 @@ func loadRevRecord(outDir, docName, rev string) (core.SketchResult, error) {
 	return sr, nil
 }
 
+// fileStem names CAD files; the PDF keeps its spaces since its name is the tablet's.
+func fileStem(sheet string) string { return strings.ReplaceAll(sheet, " ", "_") }
+
 func copyFile(src, dst string) error {
 	b, err := os.ReadFile(src)
 	if err != nil {
@@ -344,8 +334,7 @@ func copyFile(src, dst string) error {
 	return os.WriteFile(dst, b, 0o644)
 }
 
-// templatePartName turns Claude's snake_case part_name into a sheet name:
-// "shelf_bracket" -> "Shelf bracket".
+// templatePartName: "shelf_bracket" -> "Shelf bracket".
 func templatePartName(part string) string {
 	s := strings.TrimSpace(strings.ReplaceAll(part, "_", " "))
 	if s == "" {

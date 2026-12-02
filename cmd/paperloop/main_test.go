@@ -62,7 +62,6 @@ func TestUsageAndUnknown(t *testing.T) {
 	}
 }
 
-// isolate points every config path into a temp dir and returns it.
 func isolate(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -221,7 +220,6 @@ func TestDoctor(t *testing.T) {
 		t.Fatalf("printChecks = %d\n%s", code, out.String())
 	}
 
-	// Authed rmapi and a key file: those turn ok.
 	os.WriteFile(filepath.Join(dir, "nokey"), []byte("sk-test\n"), 0o600)
 	env.rmapi = func(config.Config) rmapiProbe { return fakeProbe{} }
 	for _, c := range doctor(context.Background(), cfg, env) {

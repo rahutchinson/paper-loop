@@ -1,7 +1,4 @@
-// Package fakes provides an in-process stand-in for the integration
-// webhook (docs/integration.md). It backs the flows tests and `paperloop
-// selftest`, so the real sources.Webhook client is exercised end to end
-// without any network.
+// Package fakes is an in-process integration webhook for tests and selftest.
 package fakes
 
 import (
@@ -16,23 +13,19 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/core"
 )
 
-// Post is one event the fake integration received.
 type Post struct {
 	core.Event
 	N     int    // 1-based arrival order
 	Files []File // attachments
 }
 
-// Kind is the event type (shorthand used by tests).
 func (p Post) Kind() string { return p.Type }
 
-// File is one uploaded attachment.
 type File struct {
 	Name string
 	Size int
 }
 
-// Integration is a fake integration server. Read Posts after use.
 type Integration struct {
 	*httptest.Server
 
@@ -42,21 +35,18 @@ type Integration struct {
 	posts     []Post
 }
 
-// New starts a fake integration.
 func New() *Integration {
 	h := &Integration{}
 	h.Server = httptest.NewServer(http.HandlerFunc(h.serve))
 	return h
 }
 
-// Posts returns a copy of every event received so far.
 func (h *Integration) Posts() []Post {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return append([]Post(nil), h.posts...)
 }
 
-// PostsOfKind returns the events of any of the given types.
 func (h *Integration) PostsOfKind(kinds ...string) []Post {
 	var out []Post
 	for _, p := range h.Posts() {
@@ -70,7 +60,6 @@ func (h *Integration) PostsOfKind(kinds ...string) []Post {
 	return out
 }
 
-// Reset forgets recorded events.
 func (h *Integration) Reset() {
 	h.mu.Lock()
 	defer h.mu.Unlock()

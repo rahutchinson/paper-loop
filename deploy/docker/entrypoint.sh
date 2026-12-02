@@ -1,6 +1,5 @@
 #!/bin/sh
-# First run: lay out /data and write a config with container paths. Never
-# overwrites an existing config. Then run the command (default: watch).
+# First run: lay out /data and write a config; never overwrites one.
 set -eu
 if [ ! -w /data ]; then
 	echo "paperloop: /data is not writable by uid $(id -u). Create ./data as that user before the first start (or chown it), or set PUID/PGID in .env to its owner." >&2

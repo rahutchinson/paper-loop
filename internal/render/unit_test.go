@@ -2,6 +2,7 @@ package render
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	paperloop "github.com/rahutchinson/paper-loop"
 	"github.com/rahutchinson/paper-loop/internal/core"
 )
 
@@ -186,9 +188,8 @@ func TestHashFile(t *testing.T) {
 	}
 }
 
-// TestHelperProcess stands in for the Python script when
-// GO_RENDER_HELPER=1: it reads the job, writes a tiny file per page and
-// reports an error for any page whose rm path contains "bad".
+// TestHelperProcess stands in for render_rm.py when GO_RENDER_HELPER=1; pages
+// whose .rm path contains "bad" fail.
 func TestHelperProcess(t *testing.T) {
 	if os.Getenv("GO_RENDER_HELPER") != "1" {
 		return
@@ -229,7 +230,7 @@ func fakeRenderer(t *testing.T) *Renderer {
 	return &Renderer{Python: []string{os.Args[0], "-test.run=TestHelperProcess", "--"}, Script: script}
 }
 
-// notebookDir lays out an unpacked notebook: page order b, a, empty.
+// Page order b, a, empty.
 func notebookDir(t *testing.T, id string, rms map[string]string, content string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -278,7 +279,6 @@ func TestRenderPlansPagesHashesAndNames(t *testing.T) {
 			t.Errorf("missing %s", p.PNG)
 		}
 	}
-	// Work dir cleaned up: only the PNGs remain.
 	ents, _ := os.ReadDir(out)
 	if len(ents) != 3 {
 		t.Fatalf("outDir has %d entries", len(ents))
@@ -308,7 +308,6 @@ func TestRenderFromZipAndLandscape(t *testing.T) {
 
 func TestRenderPartialError(t *testing.T) {
 	r := fakeRenderer(t)
-	// The helper fails any page whose .rm path contains "bad": only pb has one.
 	bad := notebookDir(t, "baddoc", map[string]string{"pb": filepath.Join("testdata", "line.rm")}, threePageNotebook)
 	pages, err := r.Render(context.Background(), bad, core.Doc{ID: "baddoc", Name: "x"}, t.TempDir())
 	var pe *PartialError
@@ -339,11 +338,26 @@ func TestRenderScriptFailureAndMissingInputs(t *testing.T) {
 	if _, err := r.Render(context.Background(), txt, core.Doc{}, t.TempDir()); err == nil {
 		t.Fatal("want error for unsupported file")
 	}
-	r2 := &Renderer{Python: r.Python, Script: ""}
+}
+
+func TestScriptPathFallsBackToEmbedded(t *testing.T) {
 	t.Setenv("PAPERLOOP_SCRIPTS", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
 	t.Chdir(t.TempDir())
-	if _, err := r2.Render(context.Background(), dir, core.Doc{}, t.TempDir()); err == nil {
-		t.Fatal("want error when script cannot be found")
+	if _, err := FindScript(ScriptName); err == nil {
+		t.Skip("a scripts/ folder is beside the test binary")
+	}
+	p, err := ScriptPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(p)
+	if err != nil || !bytes.Equal(b, paperloop.RenderScript) || len(b) == 0 {
+		t.Fatalf("embedded copy at %s: %d bytes, %v", p, len(b), err)
+	}
+	if p2, _ := ScriptPath(); p2 != p {
+		t.Fatalf("second call = %s, want %s", p2, p)
 	}
 }
 
@@ -370,7 +384,6 @@ func TestRenderImageIsOnePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	// Zero Renderer with no script: images need no Python.
 	r := &Renderer{Script: "/nonexistent/render_rm.py"}
 	doc := core.Doc{ID: "Inbox/Photo of note.jpg", Name: "Photo of note"}
 	pages, err := r.Render(context.Background(), src, doc, out)

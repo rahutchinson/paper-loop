@@ -40,16 +40,15 @@ func TestExampleWithRealClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := filepath.Join(dir, "bracket_rev_A.step")
+	f := filepath.Join(dir, "Bracket_rev_A.step")
 	os.WriteFile(f, []byte("ISO-10303-21;"), 0o644)
 	if _, err := c.Send(ctx, core.Event{Type: core.EventReady, Title: "Bracket rev A ready", Files: []string{f}}); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(parts, "Bracket rev A ready", "bracket_rev_A.step"))
+	b, err := os.ReadFile(filepath.Join(parts, "Bracket rev A ready", "Bracket_rev_A.step"))
 	if err != nil || string(b) != "ISO-10303-21;" {
 		t.Fatalf("attachment not saved: %q %v", b, err)
 	}
-	// A wrong token is refused.
 	if _, err := sources.NewWebhook("http://127.0.0.1:39417", "nope").Send(ctx, core.Event{Type: core.EventAlert, Title: "x"}); err == nil {
 		t.Fatal("bad token accepted")
 	}

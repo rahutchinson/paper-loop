@@ -16,7 +16,6 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// Field is one editable config key, for the settings site.
 type Field struct {
 	Section string   `json:"section"`
 	Key     string   `json:"key"`
@@ -31,11 +30,8 @@ type Field struct {
 	Locked  bool     `json:"locked,omitempty"`  // not editable from the settings site
 }
 
-// lockedKeys cannot be changed from the settings site, only in the config
-// file or the environment: together with the *_file, *_path and *_dir keys
-// they decide which files are read and written, which program is run and
-// who may reach the site, so a hijacked browser session must not be able to
-// repoint them (for example at a secret file, to be sent somewhere else).
+// lockedKeys are file/env only: they pick which files are read or sent, which program
+// runs and who reaches the site, so a hijacked browser session must not repoint them.
 var lockedKeys = map[string]bool{
 	"backend.rmapi_host":     true,
 	"backend.local_root":     true,
@@ -47,7 +43,6 @@ var lockedKeys = map[string]bool{
 	"work.dir":               true,
 }
 
-// Locked reports whether section.key is file/environment-only.
 func Locked(id string) bool {
 	if lockedKeys[id] {
 		return true
@@ -60,14 +55,11 @@ func Locked(id string) bool {
 	return false
 }
 
-// choices are the enum keys.
 var choices = map[string][]string{
 	"backend.kind": {"local", "rmapi"},
 	"pdf.device":   {"rm2", "paperpro"},
 }
 
-// DefaultPath is where a config is written when none was loaded:
-// $PAPERLOOP_CONFIG, else ~/.config/paperloop/paperloop.toml.
 func DefaultPath() string {
 	if p := os.Getenv(EnvConfig); p != "" {
 		return expandHome(p)
@@ -75,8 +67,7 @@ func DefaultPath() string {
 	return expandHome("~/.config/paperloop/paperloop.toml")
 }
 
-// ParseFile decodes data over the defaults without environment overrides
-// or validation: what the file itself says.
+// ParseFile skips env overrides and validation: what the file itself says.
 func ParseFile(data []byte) (Config, error) {
 	c := Default()
 	if _, err := toml.Decode(string(data), &c); err != nil {
@@ -86,8 +77,6 @@ func ParseFile(data []byte) (Config, error) {
 	return c, nil
 }
 
-// Fields lists every key: its file value (fileCfg), effective value (eff),
-// default, env override and help text (from the example file, may be nil).
 func Fields(fileCfg, eff Config, example []byte) []Field {
 	help := HelpFromExample(example)
 	def := Default()
@@ -111,7 +100,6 @@ func Fields(fileCfg, eff Config, example []byte) []Field {
 	return out
 }
 
-// walk visits every section.key of three Configs in declaration order.
 func walk(a, b, c reflect.Value, fn func(sec, key string, a, b, c reflect.Value)) {
 	t := a.Type()
 	for i := 0; i < t.NumField(); i++ {
@@ -143,7 +131,6 @@ func jsonVal(v reflect.Value) (string, any) {
 	return "string", fmt.Sprint(v.Interface())
 }
 
-// fmtDuration prints "5m" rather than "5m0s".
 func fmtDuration(d time.Duration) string {
 	s := d.String()
 	if strings.HasSuffix(s, "m0s") {
@@ -155,9 +142,7 @@ func fmtDuration(d time.Duration) string {
 	return s
 }
 
-// Encode writes the values of c that differ from the defaults as TOML,
-// under a short header. Keys left at their default are omitted, so future
-// default changes still apply.
+// Encode writes only non-default keys, so future default changes still apply.
 func Encode(c Config) []byte {
 	var b bytes.Buffer
 	b.WriteString("# paper-loop settings, written by the settings site.\n")
@@ -192,8 +177,7 @@ func tomlValue(v any) string {
 	return tomlString(fmt.Sprint(v))
 }
 
-// tomlString is a TOML basic string. JSON string escapes (without HTML
-// escaping) are a subset of TOML's.
+// JSON string escapes (without HTML escaping) are a subset of TOML's.
 func tomlString(s string) string {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
@@ -202,8 +186,6 @@ func tomlString(s string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// Apply sets section.key values (as the settings site sends them: strings,
-// bools, duration strings) on c. Unknown keys are an error.
 func Apply(c *Config, values map[string]any) error {
 	known := map[string]reflect.Value{}
 	v := reflect.ValueOf(c).Elem()
@@ -238,8 +220,7 @@ func Apply(c *Config, values map[string]any) error {
 	return nil
 }
 
-// Save validates c as it would load (file + environment) and writes it to
-// path atomically, mode 600.
+// Save validates as Load would (file + env), then writes atomically, mode 600.
 func Save(path string, c Config) error {
 	data := Encode(c)
 	if _, err := Parse(data); err != nil {
@@ -273,8 +254,7 @@ var (
 	envRe     = regexp.MustCompile(`\s*env: PAPERLOOP_[A-Z_]+\.?`)
 )
 
-// HelpFromExample maps "section.key" to the comment block above that key
-// in paperloop.example.toml, without the "env: ..." notes.
+// HelpFromExample maps "section.key" to the comment above it in the example file.
 func HelpFromExample(example []byte) map[string]string {
 	out := map[string]string{}
 	sec := ""

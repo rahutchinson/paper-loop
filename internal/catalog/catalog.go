@@ -1,11 +1,5 @@
-// Package catalog is a small SQLite table of every tablet document the flows
-// have seen, so a pass downloads only what it should: a doc whose cloud
-// listing changed since its last download, that is not ignored and is not
-// waiting out a retry. It also keeps that retry backoff across restarts and
-// shows what is tracked (`paperloop docs`).
-//
-// The state file (internal/state) still does duplicate protection for pages
-// and routed items; the catalog only decides what is downloaded.
+// Package catalog is a SQLite table of tablet docs that decides what a pass downloads
+// and keeps retry backoff across restarts. Duplicate protection stays in internal/state.
 package catalog
 
 import (
@@ -22,7 +16,6 @@ import (
 	_ "modernc.org/sqlite" // pure Go: no cgo on the server
 )
 
-// Status values.
 const (
 	Active  = "active"  // downloaded when its listing changes
 	Ignored = "ignored" // never downloaded (`paperloop docs ignore`)
@@ -50,14 +43,12 @@ CREATE TABLE IF NOT EXISTS docs (
 	PRIMARY KEY (scope, id)
 );`
 
-// DB is the catalog. Safe for concurrent use and shared by several
-// processes (watch, CLI commands): WAL + busy timeout.
+// DB is shared by several processes (watch, CLI): WAL + busy timeout.
 type DB struct {
 	db  *sql.DB
 	now func() time.Time
 }
 
-// Open opens (creating if needed) the catalog at path.
 func Open(path string) (*DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -74,10 +65,8 @@ func Open(path string) (*DB, error) {
 	return &DB{db: db, now: time.Now}, nil
 }
 
-// SetClock replaces time.Now (tests).
 func (c *DB) SetClock(now func() time.Time) { c.now = now }
 
-// Close closes the database.
 func (c *DB) Close() error { return c.db.Close() }
 
 func ts(t time.Time) string {
@@ -92,9 +81,7 @@ func parse(s string) time.Time {
 	return t
 }
 
-// Present records one folder listing: docs of the folder that are listed
-// again after going missing are active again, and docs missing from the
-// listing are marked gone (moved or deleted on the tablet).
+// Present marks docs missing from a folder listing as gone, and relisted ones active.
 func (c *DB) Present(ctx context.Context, folder string, docs []core.Doc) error {
 	args := []any{folder}
 	in := ""
@@ -115,17 +102,12 @@ func (c *DB) Present(ctx context.Context, folder string, docs []core.Doc) error 
 	return err
 }
 
-// Decision says whether to download a doc this pass.
 type Decision struct {
 	Fetch bool
 	Why   string // why not, or why ("new", "changed", "resync", ...)
 }
 
-// Decide reports whether doc (of scope) should be downloaded now. coarse
-// docs (their backend cannot tell edits apart) are always downloaded unless
-// ignored or waiting out a retry.
-//
-// The doc's row is added or refreshed (name, folder, modified) first.
+// Decide always downloads coarse docs (edits indistinguishable) unless ignored or backing off.
 func (c *DB) Decide(ctx context.Context, scope string, doc core.Doc, coarse bool) (Decision, error) {
 	now := ts(c.now())
 	_, err := c.db.ExecContext(ctx, `
@@ -161,10 +143,7 @@ ON CONFLICT (scope, id) DO UPDATE SET name = excluded.name, folder = excluded.fo
 	return Decision{true, "changed"}, nil
 }
 
-// Done records a finished attempt on doc: a good download (err nil, or a
-// document error that a retry will not fix: final) clears the retry and
-// remembers the modified time it saw, so the doc is not downloaded again
-// until it changes. result is a short note for `paperloop docs`.
+// Done clears the retry and remembers the modified time seen, so the doc is skipped until it changes.
 func (c *DB) Done(ctx context.Context, scope string, doc core.Doc, downloaded bool, result string) error {
 	dl := 0
 	if downloaded {
@@ -178,7 +157,6 @@ WHERE scope = ? AND id = ?`, ts(doc.Modified), dl, now, dl, result, scope, doc.I
 	return err
 }
 
-// Failed records a failed attempt that will be retried at retryAt.
 func (c *DB) Failed(ctx context.Context, scope string, doc core.Doc, downloaded bool, err error, retryAt time.Time) error {
 	dl := 0
 	if downloaded {
@@ -194,14 +172,12 @@ WHERE scope = ? AND id = ?`, dl, msg, ts(retryAt), scope, doc.ID)
 	return e
 }
 
-// Fails returns the consecutive failure count of doc (0 if unknown).
 func (c *DB) Fails(ctx context.Context, scope, id string) int {
 	var n int
 	c.db.QueryRowContext(ctx, `SELECT fails FROM docs WHERE scope = ? AND id = ?`, scope, id).Scan(&n)
 	return n
 }
 
-// Row is one tracked document.
 type Row struct {
 	Scope, ID, Name, Folder, Status string
 	Modified, FetchedModified       time.Time
@@ -211,7 +187,6 @@ type Row struct {
 	Force                           bool
 }
 
-// List returns every row, by folder then name.
 func (c *DB) List(ctx context.Context) ([]Row, error) {
 	rows, err := c.db.QueryContext(ctx, `SELECT scope, id, name, folder, status, modified, fetched_modified, fetched_at,
 	retry_at, downloads, fails, result, last_error, force FROM docs ORDER BY folder, name, scope`)
@@ -235,19 +210,16 @@ func (c *DB) List(ctx context.Context) ([]Row, error) {
 	return out, rows.Err()
 }
 
-// Resync makes the docs matching name (exact name or id) download on the
-// next pass, and un-ignores them. Returns how many matched.
+// Resync matches exact name or id and also un-ignores.
 func (c *DB) Resync(ctx context.Context, name string) (int, error) {
 	return c.exec(ctx, `UPDATE docs SET force = 1, retry_at = '', fails = 0,
 	status = CASE status WHEN 'ignored' THEN 'active' ELSE status END WHERE name = ? OR id = ?`, name)
 }
 
-// Ignore stops the docs matching name (exact name or id) from downloading.
 func (c *DB) Ignore(ctx context.Context, name string) (int, error) {
 	return c.exec(ctx, `UPDATE docs SET status = 'ignored', force = 0 WHERE (name = ? OR id = ?) AND status != 'gone'`, name)
 }
 
-// Unignore makes ignored docs matching name active again.
 func (c *DB) Unignore(ctx context.Context, name string) (int, error) {
 	return c.exec(ctx, `UPDATE docs SET status = 'active' WHERE (name = ? OR id = ?) AND status = 'ignored'`, name)
 }

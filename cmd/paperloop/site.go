@@ -27,22 +27,9 @@ import (
 //go:embed site
 var siteFiles embed.FS
 
-// site is the settings and status website served by `paperloop watch`.
-//
-//	GET  /                         the page (site/index.html)
-//	GET  /api/status               sync state and setup checks
-//	GET  /api/settings             every key: file value, effective value, default, env, help
-//	PUT  /api/settings             {"values": {"section.key": value}}: validate, save, reload
-//	POST /api/run/{sync,template}
-//	GET  /api/docs                 the doc catalog
-//	POST /api/docs/{resync,ignore,unignore}  {"name": "..."}
-//	GET  /api/logs                 recent log lines
-//	GET  /api/events               recent events from the events log (no integration)
-//
-// There is no login. Requests that change something must carry
-// "X-Paperloop: 1" (a browser on another site cannot send it without a
-// CORS preflight, which is never granted) and, when the browser sends an
-// Origin, come from this host.
+// site is the settings and status website. It has no login: writes need the
+// "X-Paperloop: 1" header (cross-site pages cannot send it without a CORS
+// preflight, never granted) and a same-host Origin when one is sent.
 type site struct {
 	g    globals
 	logs *ring
@@ -83,7 +70,6 @@ func (s *site) current() (*watcher, error) {
 	return s.w, s.buildErr
 }
 
-// configPath is where settings are saved.
 func (s *site) configPath() string {
 	if p := s.config().Path; p != "" {
 		return p
@@ -91,7 +77,6 @@ func (s *site) configPath() string {
 	return config.DefaultPath()
 }
 
-// reloadConfig re-reads the config from disk.
 func (s *site) reloadConfig() error {
 	path := s.config().Path
 	if path == "" {
@@ -156,13 +141,9 @@ func (s *site) handler() http.Handler {
 	return s.hostCheck(mux)
 }
 
-// hostCheck refuses requests whose Host is a name the site was not told to
-// answer to. A DNS-rebinding page reaches a localhost server under its own
-// domain name, same-origin as far as the browser can tell; the Host header
-// is the one thing it cannot fake. IP literals cannot be rebound and
-// localhost resolves locally, so both are always allowed. The webhook and
-// health endpoints are exempt: they return nothing private and are called
-// by other containers under whatever name the network gives this one.
+// hostCheck blocks DNS rebinding: the Host header is the one thing a rebinding
+// page cannot fake. IPs and localhost cannot be rebound, so they are always
+// allowed; webhook and health are exempt (nothing private, called by other containers).
 func (s *site) hostCheck(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
@@ -174,8 +155,6 @@ func (s *site) hostCheck(next http.Handler) http.Handler {
 	})
 }
 
-// hostAllowed reports whether a Host header value (host or host:port) is
-// localhost, an IP address, or one of the whitespace-separated extra names.
 func hostAllowed(hostport, extra string) bool {
 	host := hostport
 	if h, _, err := net.SplitHostPort(hostport); err == nil {
@@ -193,7 +172,6 @@ func hostAllowed(hostport, extra string) bool {
 	return false
 }
 
-// guard rejects cross-site and read-only writes.
 func (s *site) guard(h http.HandlerFunc) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Paperloop") != "1" {
@@ -229,6 +207,7 @@ func (s *site) status(rw http.ResponseWriter, r *http.Request) {
 		"timezone":     now.Location().String(),
 		"folder":       core.FolderSketches,
 		"finished_dir": cfg.CAD.FinishedDir,
+		"version":      versionString(),
 	}
 	if berr != nil {
 		out["error"] = berr.Error()
@@ -341,7 +320,6 @@ func (s *site) run(rw http.ResponseWriter, r *http.Request) {
 		queued := w.kick("site")
 		writeJSON(rw, http.StatusAccepted, map[string]any{"queued": queued})
 	case "template":
-		// The blank 3-page sketch template, for duplicating on the tablet.
 		cfg := s.config()
 		path, err := writeTemplate(cfg)
 		if err == nil {
@@ -425,7 +403,6 @@ func (s *site) docOp(rw http.ResponseWriter, r *http.Request) {
 	writeJSON(rw, 200, map[string]any{"rows": n})
 }
 
-// events returns the last lines of the events log (newest last).
 func (s *site) events(rw http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
 	out := map[string]any{"integration": cfg.Integration.URL, "events": []json.RawMessage{}}
@@ -465,7 +442,6 @@ func writeErr(rw http.ResponseWriter, code int, err error) {
 	writeJSON(rw, code, map[string]any{"error": err.Error()})
 }
 
-// ring keeps the last n log lines.
 type ring struct {
 	mu    sync.Mutex
 	n     int

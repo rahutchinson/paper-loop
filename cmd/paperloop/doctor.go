@@ -18,7 +18,6 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/render"
 )
 
-// check is one doctor line.
 type check struct {
 	name   string
 	status string // ok | warn | FAIL
@@ -26,14 +25,12 @@ type check struct {
 	fix    string
 }
 
-// doctorEnv lets tests replace external lookups.
 type doctorEnv struct {
 	lookPath func(string) (string, error)
 	rmapi    func(cfg config.Config) rmapiProbe
 	timeout  time.Duration
 }
 
-// rmapiProbe is the part of backend.RMAPI doctor uses.
 type rmapiProbe interface {
 	Version(ctx context.Context) (string, error)
 	List(ctx context.Context, folder string) ([]core.Doc, error)
@@ -51,6 +48,7 @@ func defaultDoctorEnv() doctorEnv {
 
 func cmdDoctor(ctx context.Context, cfg config.Config, args []string, stdout, _ io.Writer) int {
 	checks := doctor(ctx, cfg, defaultDoctorEnv())
+	fmt.Fprintf(stdout, "paperloop %s\n\n", versionString())
 	return printChecks(stdout, checks)
 }
 
@@ -84,7 +82,6 @@ func doctor(ctx context.Context, cfg config.Config, env doctorEnv) []check {
 	}
 	add("config", "ok", src, "")
 
-	// Backend.
 	switch cfg.Backend.Kind {
 	case "local":
 		if err := writable(cfg.Backend.LocalRoot); err != nil {
@@ -126,7 +123,6 @@ func doctor(ctx context.Context, cfg config.Config, env doctorEnv) []check {
 		}
 	}
 
-	// Renderer: uv, pdftoppm, the Python helper.
 	if uv, err := cad.FindUV(""); err != nil {
 		add("uv", "FAIL", err.Error(), "curl -LsSf https://astral.sh/uv/install.sh | sh   (installs to ~/.local/bin/uv)")
 	} else {
@@ -137,13 +133,12 @@ func doctor(ctx context.Context, cfg config.Config, env doctorEnv) []check {
 	} else {
 		add("pdftoppm", "ok", p, "")
 	}
-	if s, err := render.FindScript(render.ScriptName); err != nil {
-		add("render script", "FAIL", err.Error(), "keep scripts/ next to the binary or set PAPERLOOP_SCRIPTS=/path/to/scripts")
+	if s, err := render.ScriptPath(); err != nil {
+		add("render script", "FAIL", err.Error(), "set PAPERLOOP_SCRIPTS=/path/to/scripts (the folder holding render_rm.py)")
 	} else {
 		add("render script", "ok", s, "")
 	}
 
-	// Claude.
 	if _, err := cfg.Claude.APIKey(); err != nil {
 		add("anthropic key", "FAIL", err.Error(),
 			"put the key in "+cfg.Claude.APIKeyFile+" (chmod 600) or set ANTHROPIC_API_KEY in the environment (Docker: in .env);\n`paperloop --dry-run sync` works without one")
@@ -151,14 +146,12 @@ func doctor(ctx context.Context, cfg config.Config, env doctorEnv) []check {
 		add("anthropic key", "ok", "found (model "+cfg.Claude.Model+")", "")
 	}
 
-	// Integration.
 	if cfg.Integration.URL == "" {
 		add("integration", "ok", "none: events go to "+cfg.Integration.EventsLog, "")
 	} else if integ, err := newIntegration(cfg); err != nil {
 		add("integration", "FAIL", err.Error(), "fix integration.token_file")
 	} else {
-		// There is nothing to read from an integration, so only check
-		// that something answers HTTP there (any status will do).
+		// Nothing to read from an integration: any HTTP answer will do.
 		_ = integ
 		c, cancel := context.WithTimeout(ctx, env.timeout)
 		req, _ := http.NewRequestWithContext(c, http.MethodGet, cfg.Integration.URL, nil)
@@ -172,7 +165,6 @@ func doctor(ctx context.Context, cfg config.Config, env doctorEnv) []check {
 		}
 	}
 
-	// Local paths.
 	if err := writable(filepath.Dir(cfg.State.Path)); err != nil {
 		add("state", "FAIL", cfg.State.Path+": "+err.Error(), "fix permissions or set state.path")
 	} else {
@@ -193,7 +185,6 @@ func doctor(ctx context.Context, cfg config.Config, env doctorEnv) []check {
 	return out
 }
 
-// writable makes dir if needed and checks a file can be created in it.
 func writable(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

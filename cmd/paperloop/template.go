@@ -14,13 +14,9 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/pdf"
 )
 
-// templateFolder holds the new-sketch template. The sketch flow only lists
-// /Sketches itself, so a subfolder is never read as a sketch.
+// A subfolder of /Sketches is never read as a sketch.
 const templateFolder = core.FolderSketches + "/Templates"
 
-// cmdTemplate writes the 3-page new-sketch template to the work dir and,
-// with --push, uploads it to /Sketches/Templates for duplicating on the
-// tablet.
 func cmdTemplate(ctx context.Context, cfg config.Config, g globals, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("template", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -59,8 +55,6 @@ func cmdTemplate(ctx context.Context, cfg config.Config, g globals, args []strin
 	return 0
 }
 
-// writeTemplate writes the new-sketch template PDF to the work dir and
-// returns its path.
 func writeTemplate(cfg config.Config) (string, error) {
 	size, err := pdf.SizeByName(cfg.PDF.Device)
 	if err != nil {

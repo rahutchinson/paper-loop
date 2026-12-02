@@ -1,7 +1,4 @@
-// Package selftest runs the sketch loop end to end against a throwaway
-// local backend, the deterministic vision stub, and a fake integration
-// webhook, with the real renderer (rmscene via uv), the real PDF builder
-// and the real build123d CAD runner. Nothing leaves the machine.
+// Package selftest runs the loop end to end offline: stub Claude, real renderer, PDF and CAD.
 package selftest
 
 import (
@@ -26,7 +23,6 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/vision"
 )
 
-// Options tune a self-test run.
 type Options struct {
 	Dir        string        // working dir; "" = a temp dir removed afterwards
 	Keep       bool          // keep the temp dir for inspection
@@ -36,7 +32,6 @@ type Options struct {
 	CAD        flows.CADRunner
 }
 
-// Result is one step's outcome.
 type Result struct {
 	Name     string
 	Err      error
@@ -44,10 +39,8 @@ type Result struct {
 	Duration time.Duration
 }
 
-// flakySketch breaks the first build123d script so the CAD retry path (stderr
-// fed back to Claude) runs for real; ReviseSketch returns the canned script.
-// It also checks, while the render scratch dir still exists, that every page
-// handed to Claude is a real PNG.
+// flakySketch breaks the first script so the CAD retry path runs for real, and
+// checks the PNGs while the render scratch dir still exists.
 type flakySketch struct {
 	*vision.Stub
 	mu     sync.Mutex
@@ -81,8 +74,6 @@ type env struct {
 
 func (e *env) folder(name string) string { return filepath.Join(e.be.Root(), name) }
 
-// Run runs the self-test, printing PASS/FAIL per step to out. It returns
-// every result; the run passed when none has an Err.
 func Run(ctx context.Context, out io.Writer, opt Options) []Result {
 	dir := opt.Dir
 	if dir == "" {
@@ -201,7 +192,6 @@ func isPDF(path string) error {
 	return nil
 }
 
-// checkPNGs verifies each page is a decodable PNG with some ink on it.
 func checkPNGs(pages []core.Page) error {
 	for _, p := range pages {
 		f, err := os.Open(p.PNG)
@@ -263,8 +253,6 @@ func testSketch(ctx context.Context, e *env) (string, error) {
 	if err := isPDF(sheet); err != nil {
 		return "", err
 	}
-	// The rev record keeps the sheet's printed text; the real runner's extra
-	// views (drawn from the STEP) make page 2.
 	rec, err := os.ReadFile(filepath.Join(e.dir, "work", "sketch", "out", "Shelf bracket rev A.json"))
 	if err != nil {
 		return "", err
@@ -299,8 +287,7 @@ func testSketch(ctx context.Context, e *env) (string, error) {
 	return fmt.Sprintf("broken script -> stderr fed back -> fixed; STEP %d B attached to %q; drawing at /Sketches/Shelf bracket rev A", step.Size, ready.Title), nil
 }
 
-// markUp turns the uploaded "<name>.pdf" drawing into what the tablet
-// holds after the designer wrote on it: the PDF plus a page of strokes.
+// markUp makes what the tablet holds after inking a drawing: the PDF plus strokes.
 func (e *env) markUp(name, id string, after time.Duration) error {
 	path := filepath.Join(e.folder("Sketches"), name+".pdf")
 	sheet, err := os.ReadFile(path)

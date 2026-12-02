@@ -7,14 +7,12 @@ import (
 	"github.com/rahutchinson/paper-loop/internal/core"
 )
 
-// StubCall records one call to the stub.
 type StubCall struct {
 	Method string // "ReadSketch", "ReviseSketch", "ReviseFromMarkup"
 	Pages  []core.Page
 }
 
-// Stub is a deterministic core.Vision for tests and --dry-run. With no
-// override it returns a canned result: no network, no randomness.
+// Stub is a deterministic core.Vision for tests and --dry-run.
 type Stub struct {
 	Sketch *core.SketchResult // override; nil means CannedSketch
 	Err    error              // returned by every call when set
@@ -24,10 +22,8 @@ type Stub struct {
 
 var _ core.Vision = (*Stub)(nil)
 
-// NewStub returns a stub with canned output.
 func NewStub() *Stub { return &Stub{} }
 
-// Calls returns a copy of the calls made so far.
 func (s *Stub) Calls() []StubCall {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -40,19 +36,16 @@ func (s *Stub) record(method string, pages []core.Page) {
 	s.mu.Unlock()
 }
 
-// ReadSketch implements core.Vision.
 func (s *Stub) ReadSketch(ctx context.Context, pages []core.Page) (core.SketchResult, error) {
 	s.record("ReadSketch", pages)
 	return s.sketch(ctx)
 }
 
-// ReviseSketch mirrors Claude.ReviseSketch; the stub returns the same result.
 func (s *Stub) ReviseSketch(ctx context.Context, pages []core.Page, _ core.SketchResult, _ string) (core.SketchResult, error) {
 	s.record("ReviseSketch", pages)
 	return s.sketch(ctx)
 }
 
-// ReviseFromMarkup mirrors Claude.ReviseFromMarkup; the stub returns the same result.
 func (s *Stub) ReviseFromMarkup(ctx context.Context, pages []core.Page, _ core.SketchResult, _ string) (core.SketchResult, error) {
 	s.record("ReviseFromMarkup", pages)
 	return s.sketch(ctx)
@@ -71,9 +64,8 @@ func (s *Stub) sketch(ctx context.Context) (core.SketchResult, error) {
 	return CannedSketch(), nil
 }
 
-// CannedSketch is the stub's default sketch result: a real, runnable build123d
-// script for a 40 x 20 x 10 mm block with a 5 mm through hole that follows the
-// same output contract the real prompt asks for.
+// CannedSketch is a real, runnable script for a 40 x 20 x 10 mm block with a 5 mm
+// hole, following the real prompt's output contract.
 func CannedSketch() core.SketchResult {
 	return core.SketchResult{
 		PartName:  "dry_run_block",
@@ -83,7 +75,6 @@ func CannedSketch() core.SketchResult {
 	}
 }
 
-// CannedScript is the build123d script CannedSketch returns.
 const CannedScript = `# dry_run_block: canned paper-loop stub output
 import json
 import os

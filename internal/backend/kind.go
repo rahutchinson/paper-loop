@@ -10,25 +10,17 @@ import (
 	"strings"
 )
 
-// Kinds reported in core.Doc.Kind.
 const (
 	KindNotebook = "notebook"
 	KindPDF      = "pdf"
 	KindEPUB     = "epub"
-	// KindImage is a photo or scan (.png/.jpg/.jpeg) dropped into a local
-	// backend folder. The whole image is one page of "ink", so a photo of
-	// handwriting can stand in for a notebook when there is no tablet.
+	// KindImage: a photo of a page, read as one inked page (local backend only).
 	KindImage = "image"
 )
 
-// IsImageExt reports whether ext (lower case, with dot) is an image the
-// local backend lists as a KindImage document.
 func IsImageExt(ext string) bool { return ext == ".png" || ext == ".jpg" || ext == ".jpeg" }
 
-// DetectKind inspects a Backend.Download result (an .rmdoc/.zip archive, an
-// unpacked document directory, or a bare .pdf/.epub) and reports "notebook",
-// "pdf" or "epub". It reads the "fileType" of the .content file, falling back
-// to whether an embedded .pdf/.epub exists.
+// DetectKind reads .content's fileType, falling back to whether an embedded .pdf/.epub exists.
 func DetectKind(downloaded string) (string, error) {
 	switch strings.ToLower(filepath.Ext(downloaded)) {
 	case ".pdf":

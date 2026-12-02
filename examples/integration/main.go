@@ -1,17 +1,9 @@
-// Command integration is a starter paper-loop integration
-// (docs/integration.md): every event is printed, and the files that come
-// with a "ready" event (STEP, STL, view, script) are saved under -dir, one
-// folder per event.
+// Command integration is a starter integration (docs/integration.md): it prints
+// each event and saves a "ready" event's files under -dir, one folder per event.
 //
 //	go run ./examples/integration -listen 127.0.0.1:9000 -dir parts
 //
-// then in paperloop.toml:
-//
-//	[integration]
-//	url = "http://127.0.0.1:9000"
-//
-// Replace the body of handle with whatever you want to happen: send a
-// notification, copy the STL to your slicer's folder, start a print.
+// then set integration.url = "http://127.0.0.1:9000". Put your own action in handle.
 package main
 
 import (
@@ -27,7 +19,6 @@ import (
 	"strings"
 )
 
-// Event is what paper-loop POSTs to /events.
 type Event struct {
 	Type   string   `json:"type"` // ready | alert
 	Title  string   `json:"title"`
@@ -43,7 +34,6 @@ type Event struct {
 
 var unsafe = regexp.MustCompile(`[^A-Za-z0-9._ -]+`)
 
-// safeName keeps a title or file name inside one path element.
 func safeName(s string) string {
 	s = strings.Trim(unsafe.ReplaceAllString(filepath.Base(s), "_"), ". ")
 	if s == "" {
@@ -57,7 +47,6 @@ type server struct {
 	token string
 }
 
-// handle is called once per event, with its attachments already saved.
 func (s *server) handle(ev Event, saved []string) {
 	log.Printf("%s: %s", ev.Type, ev.Title)
 	for _, f := range saved {
